@@ -11,7 +11,7 @@ import { notify } from './notifications'
 
 export type OrderItem = {
   id: string
-  type: 'stay' | 'activity' | 'hike' | 'tour' | 'event'
+  type: 'stay' | 'activity' | 'hike' | 'tour' | 'event' | 'shuttle'
   title: string
   roomId?: string
   date?: string
@@ -119,6 +119,22 @@ export async function createOrdersForBooking(booking: SavedBooking): Promise<voi
         : {}),
     }
     bySupplier.set(a.supplierId, [...(bySupplier.get(a.supplierId) ?? []), item])
+  }
+
+  // Transfers → the transport partner the guest chose for each leg. A shuttle
+  // is priced per trip, so the item total is the quoted fare, not × guests.
+  for (const s of booking.shuttles ?? []) {
+    if (!s.supplierId || !UUID_RE.test(s.supplierId)) continue
+    const item: OrderItem = {
+      id: s.id,
+      type: 'shuttle',
+      title: s.vehicleName ? `${s.label} (${s.vehicleName})` : s.label,
+      date: s.date || booking.checkIn,
+      guests: s.passengers ?? booking.guests,
+      unitPrice: s.price,
+      total: s.price,
+    }
+    bySupplier.set(s.supplierId, [...(bySupplier.get(s.supplierId) ?? []), item])
   }
 
   const rows: Array<Record<string, unknown>> = []

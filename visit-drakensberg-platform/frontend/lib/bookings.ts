@@ -107,10 +107,17 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 // Every supplier involved in the booking, denormalised so RLS can grant
 // suppliers access to exactly the bookings that concern them.
-async function collectSupplierIds(booking: Pick<SavedBooking, 'stay' | 'addons'>): Promise<string[]> {
+async function collectSupplierIds(booking: Pick<SavedBooking, 'stay' | 'addons' | 'shuttles'>): Promise<string[]> {
   const ids = new Set<string>()
   for (const addon of booking.addons) {
     if (addon.supplierId && UUID_RE.test(addon.supplierId)) ids.add(addon.supplierId)
+  }
+  // The transport partner the guest picked for each transfer. Without this a
+  // shuttle-only booking was saved with supplier_ids = '{}': the operator got
+  // no "New booking" notification (here or from the payment webhook) and RLS
+  // hid the booking from them entirely.
+  for (const shuttle of booking.shuttles ?? []) {
+    if (shuttle.supplierId && UUID_RE.test(shuttle.supplierId)) ids.add(shuttle.supplierId)
   }
   if (booking.stay?.id?.startsWith('prop-')) {
     try {
