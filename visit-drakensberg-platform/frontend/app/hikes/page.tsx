@@ -1,4 +1,4 @@
-import { getTrailsWithArtwork } from '@/lib/trails'
+import { getTrailSummaries } from '@/lib/trails'
 import { getUpcomingExperiences } from '@/lib/experiences'
 import { publicSupabase } from '@/lib/supabase-public'
 import HikesList from './HikesList'
@@ -9,9 +9,12 @@ import HikesList from './HikesList'
 // "0 trails · Loading trails…". Filtering, sorting and paging stay
 // client-side in HikesList.
 //
-// getTrailsWithArtwork() rather than getTrails(): the cards and the hero draw
-// a route-artwork silhouette per trail, so they need analytics.routeArtworkSvg
-// but not the multi-megabyte GPS profile behind it (see lib/trails.ts).
+// getTrailSummaries(), not getTrailsWithArtwork(): the route-artwork SVGs
+// are decorative but ~230KB for a dozen trails, and embedding them would
+// put them in the HTML twice (rendered markup plus Next's RSC payload),
+// taking the page from ~50KB to ~840KB. HikesList fetches the artwork
+// after load and swaps it in, so the HTML carries every trail's name,
+// region, distance, climb, duration and difficulty without the weight.
 //
 // publicSupabase (session-less) — departures are supplier content, and a
 // signed-in admin or ops session would otherwise read past the public RLS
@@ -21,7 +24,7 @@ export const revalidate = 300
 
 export default async function HikesPage() {
   const [trails, experiences] = await Promise.all([
-    getTrailsWithArtwork(publicSupabase),
+    getTrailSummaries(publicSupabase),
     getUpcomingExperiences(publicSupabase).catch(() => []),
   ])
   return (

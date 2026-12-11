@@ -96,15 +96,19 @@ export default function HikesList({ initialTrails, initialExperiences }: { initi
   const [experienceSwiper, setExperienceSwiper] = useState<SwiperInstance | null>(null)
 
   useEffect(() => {
-    // Safety net: an empty server list means the read failed during an ISR
-    // refresh (getTrailsWithArtwork falls back to sample trails rather than
-    // returning [] on error, but the RPC can still come back empty). Re-read
-    // once in the browser so visitors aren't left with an empty grid.
-    if (initialTrails.length === 0) {
-      getTrailsWithArtwork(publicSupabase)
-        .then(all => setTrails(all.filter(t => t.status === 'published')))
-        .catch(() => {})
-    }
+    // The server sends trail summaries without route artwork (see ./page.tsx)
+    // to keep the HTML small. TrailCardsGrid (ExploreCard) and HikesHero
+    // draw a silhouette per trail from analytics.routeArtworkSvg, so fetch
+    // the artwork-bearing list here and swap it in; both render fine
+    // without it until it arrives. This also covers an empty server list
+    // (a failed read during an ISR refresh). publicSupabase (session-less):
+    // only what the public RLS gate allows.
+    getTrailsWithArtwork(publicSupabase)
+      .then(all => {
+        const published = all.filter(t => t.status === 'published')
+        if (published.length > 0) setTrails(published)
+      })
+      .catch(() => {})
     const params = new URLSearchParams(window.location.search)
     const regionParam = params.get('region')
     if (regionParam) setRegion(regionParam)
