@@ -9,6 +9,8 @@ import SaveButton from '@/components/ui/SaveButton'
 
 export type StayCard = {
   id: string
+  /** Public URL segment when set; the detail page's canonical is `slug || id`. */
+  slug?: string
   title: string
   location: string
   price: number
@@ -88,7 +90,7 @@ function StayTile({ stay }: { stay: StayCard }) {
     // nested in an <a> is invalid HTML and gives keyboard users a control
     // that lives inside the thing it isn't meant to activate.
     <div className="relative shrink-0 snap-start w-[260px] sm:w-[280px]">
-    <Link href={`/stays/${stay.id}`} className="group block">
+    <Link href={`/stays/${stay.slug || stay.id}`} className="group block">
       <div className="relative overflow-hidden aspect-[4/3] mb-4 bg-[#2d6a4f]/10 rounded-2xl">
         {stay.img ? (
           <Image src={stay.img} alt={stay.title} fill loading="lazy" sizes="280px"
