@@ -1,4 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+
+// lib/llms-txt.ts pulls in lib/packages.ts, which creates the browser
+// Supabase client on import (lib/auth.ts) — that needs a native WebSocket
+// that CI's Node 20 lacks. The builder is pure, so the client is never used.
+vi.mock('@/lib/auth', () => ({ supabase: {} }))
 import { buildLlmsTxt, rand, shortDate, summarise, type LlmsTxtData } from '@/lib/llms-txt'
 import type { Departure } from '@/lib/departures'
 import type { Tour } from '@/lib/tours'
