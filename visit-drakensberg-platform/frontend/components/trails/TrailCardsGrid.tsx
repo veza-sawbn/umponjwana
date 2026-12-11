@@ -23,7 +23,7 @@ export default function TrailCardsGrid({
         return (
           <ExploreCard
             key={t.id}
-            href={`/hikes/${t.id}`}
+            href={`/hikes/${t.slug || t.id}`}
             image={t.image}
             imageAlt={t.name}
             eyebrow={t.region}
