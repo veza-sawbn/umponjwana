@@ -3,11 +3,12 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Calendar, Users, Tag, UserCircle, Package, Sparkles, Check, Plus, Minus } from 'lucide-react'
+import { Calendar, Users, Tag, UserCircle, Package, Sparkles, Check, Plus, Minus, MapPin, CheckCircle, GitCompareArrows } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { useBooking } from '@/lib/booking-context'
 import { staggerContainer, staggerChild } from '@/lib/motion'
 import { formatMoney } from '@/lib/allocation'
+import SaveButton from '@/components/ui/SaveButton'
 
 export type TourDate = {
   id: string
@@ -29,6 +30,14 @@ export type TourDate = {
   // without one, same as before these fields existed.
   childPrice?: number
   childMaxAge?: number
+  // Optional richer detail (hike pages, where this list is the trail's one
+  // departures section). Each renders only when present, so callers that
+  // don't set them (activity pages) look exactly as before.
+  href?: string            // the departure's own page (/experiences/[id])
+  returnDate?: string      // ISO yyyy-mm-dd, last day of the trip
+  meetingPoint?: string
+  inclusions?: string[]
+  rateOptions?: number     // > 1 shows "from" and the number of rate options
 }
 
 const TYPE_META: Record<TourDate['type'], { label: string; color: string; bg: string; Icon: React.ElementType }> = {
@@ -59,13 +68,17 @@ export default function UpcomingDepartures({
   context,
   trailRegion,
   customDatesHref,
+  compareTrailId,
 }: {
   dates: TourDate[]
   context?: string
   trailRegion?: string
   customDatesHref?: string
+  /** Enables ticking departures to compare side by side on /experiences/compare. */
+  compareTrailId?: string
 }) {
   const [filter, setFilter] = useState<'all' | TourDate['type']>('all')
+  const [compare, setCompare] = useState<string[]>([])
   const [adultCounts, setAdultCounts] = useState<Record<string, number>>({})
   const [childCounts, setChildCounts] = useState<Record<string, number>>({})
   const booking = useBooking()
@@ -137,6 +150,12 @@ export default function UpcomingDepartures({
     router.push('/trip')
   }
 
+  function toggleCompare(id: string) {
+    setCompare(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id].slice(-4))
+  }
+
+  const canCompare = !!compareTrailId && dates.length > 1
+
   const visible = dates.filter(d => filter === 'all' || d.type === filter)
   const hasTypes = new Set(dates.map(d => d.type))
 
@@ -149,6 +168,20 @@ export default function UpcomingDepartures({
           <h2 className="font-display italic text-2xl text-[#000000]">Upcoming Departures</h2>
           {context && <p className="font-sans text-xs text-gray-400 mt-0.5">{context}</p>}
         </div>
+        {canCompare && (
+          <button
+            onClick={() => router.push(`/experiences/compare?trail=${encodeURIComponent(compareTrailId!)}&ids=${compare.join(',')}`)}
+            disabled={compare.length < 2}
+            className={`inline-flex items-center gap-2 font-sans text-sm px-4 py-2 transition-colors ${
+              compare.length >= 2
+                ? 'bg-[#2d6a4f] text-white hover:bg-[#235a3f]'
+                : 'border border-gray-200 text-gray-400 cursor-not-allowed'
+            }`}
+          >
+            <GitCompareArrows size={14} />
+            Compare{compare.length > 0 ? ` (${compare.length})` : ''}
+          </button>
+        )}
         {hasTypes.size > 1 && (
           <div className="flex gap-1.5">
             {(['all', ...Array.from(hasTypes)] as const).map(t => (
@@ -215,7 +248,9 @@ export default function UpcomingDepartures({
                         <span className="font-sans text-[10px] text-gray-400">{d.notes}</span>
                       )}
                     </div>
-                    <p className="font-display italic text-lg leading-snug">{d.operator}</p>
+                    <p className="font-display italic text-lg leading-snug">
+                      {d.href ? <Link href={d.href} className="hover:text-[#2d6a4f] transition-colors">{d.operator}</Link> : d.operator}
+                    </p>
                     {d.tourName && d.tourName !== d.operator && (
                       <p className="font-sans text-xs text-black/50 mt-0.5">{d.tourName}</p>
                     )}
@@ -224,10 +259,22 @@ export default function UpcomingDepartures({
                         <UserCircle size={11} /> {d.guide}
                       </p>
                     )}
-                    <div className="flex items-center gap-4 mt-2 font-sans text-xs text-gray-400">
-                      <span className="flex items-center gap-1"><Calendar size={11} />{formatDate(d.date)}</span>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 font-sans text-xs text-gray-400">
+                      <span className="flex items-center gap-1">
+                        <Calendar size={11} />{formatDate(d.date)}{d.returnDate && d.returnDate !== d.date ? ` → ${formatDate(d.returnDate)}` : ''}
+                      </span>
                       <span className="flex items-center gap-1"><Tag size={11} />{d.duration}</span>
+                      {d.meetingPoint && <span className="flex items-center gap-1"><MapPin size={11} />{d.meetingPoint}</span>}
                     </div>
+                    {d.inclusions && d.inclusions.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {d.inclusions.map(item => (
+                          <span key={item} className="inline-flex items-center gap-1 font-sans text-[10px] text-[#2d6a4f] bg-[#2d6a4f]/8 px-2 py-0.5">
+                            <CheckCircle size={9} /> {item}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -235,11 +282,13 @@ export default function UpcomingDepartures({
                 <div className="flex flex-col items-end gap-3 shrink-0">
                   <div className="text-right">
                     <p className="font-display italic text-xl text-[#2d6a4f]">
+                      {(d.rateOptions ?? 0) > 1 && <span className="font-sans text-xs text-gray-400 mr-1">from</span>}
                       {formatMoney(d.price_per_person)}
                       {childRate && <span className="text-sm text-gray-400"> / {formatMoney(d.childPrice ?? d.price_per_person)}</span>}
                     </p>
                     <p className="font-sans text-[10px] text-gray-400">
                       {childRate ? `per adult / child (${d.childMaxAge} & under)` : 'per person'}
+                      {(d.rateOptions ?? 0) > 1 ? ` · ${d.rateOptions} rate options` : ''}
                     </p>
                   </div>
 
@@ -333,6 +382,40 @@ export default function UpcomingDepartures({
                     <p className="font-sans text-[10px] text-gray-400">
                       Total: {formatMoney(total)}
                     </p>
+                  )}
+
+                  {(canCompare || d.href) && (
+                    <div className="flex items-center gap-2">
+                      {canCompare && (
+                        <label className={`flex items-center gap-1.5 font-sans text-xs cursor-pointer px-3 py-2 border transition-colors ${compare.includes(d.id) ? 'border-[#2d6a4f] text-[#2d6a4f] bg-[#2d6a4f]/5' : 'border-gray-200 text-gray-500 hover:border-[#2d6a4f]'}`}>
+                          <input
+                            type="checkbox"
+                            checked={compare.includes(d.id)}
+                            onChange={() => toggleCompare(d.id)}
+                            className="accent-[#2d6a4f]"
+                          />
+                          Compare
+                        </label>
+                      )}
+                      {d.href && (
+                        <>
+                          <SaveButton
+                            variant="inline"
+                            className="!py-2"
+                            listing={{
+                              id: d.id,
+                              type: 'experience',
+                              title: d.tourName || d.operator,
+                              location: trailRegion || d.meetingPoint || 'Drakensberg',
+                              price: d.price_per_person,
+                            }}
+                          />
+                          <Link href={d.href} className="font-sans text-xs text-[#2d6a4f] hover:underline whitespace-nowrap">
+                            View details →
+                          </Link>
+                        </>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>

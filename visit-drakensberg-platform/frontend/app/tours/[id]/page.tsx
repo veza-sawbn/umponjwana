@@ -7,6 +7,9 @@ import { getNearbyStays, type NearbyStayResult } from '@/lib/modules'
 import TourDetail from './TourDetail'
 import TrackView from '@/components/analytics/TrackView'
 import JsonLd from '@/components/seo/JsonLd'
+import { getDepartures } from '@/lib/departures'
+import { todayISO } from '@/lib/upcoming'
+import { bookableDeparturesForTour, departureEventJsonLd, tourFromPrice } from '@/lib/departure-listings'
 
 // Server shell — same pattern as the other converted detail routes. Tours
 // have no dedicated getTourById() (no such helper existed), so this
@@ -18,9 +21,11 @@ import JsonLd from '@/components/seo/JsonLd'
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://visitdrakensberg.com'
 
 // ISR — short interval: supplier-editable pricing/status changes more
-// often than editorial content. Upcoming departures stay a client-side
-// fetch regardless (see TourDetail.tsx) — this only governs freshness of
-// the tour shell itself. See docs/destination-graph/PHASE_D.md.
+// often than editorial content. Upcoming departures are read here too, so
+// their dates, prices and seats are in the server HTML (and JSON-LD) that
+// crawlers and AI agents read; TourDetail.tsx refreshes them after mount,
+// so a visitor never sees seat counts older than this window. See
+// docs/destination-graph/PHASE_D.md.
 export const revalidate = 300
 
 async function resolveTour(id: string): Promise<Tour | null> {
@@ -74,15 +79,33 @@ export default async function TourPage({ params }: { params: { id: string } }) {
 
   const canonicalUrl = `${SITE_URL}/tours/${tour.slug || tour.id}`
 
+  const departures = bookableDeparturesForTour(
+    await getDepartures(publicSupabase).catch(() => []),
+    tour.id,
+    todayISO(),
+  )
+  const fromPrice = tourFromPrice(tour, departures)
+  const departurePrices = departures.map(d => d.pricePerPerson).filter(p => p > 0)
+
   const productJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: tour.name,
     description: tour.seoDescription || tour.description || undefined,
     url: canonicalUrl,
-    offers: tour.pricePerPerson ? {
+    // With bookable departures, an AggregateOffer spanning their real
+    // prices; otherwise the tour's own price as before.
+    offers: departurePrices.length > 0 ? {
+      '@type': 'AggregateOffer',
+      lowPrice: Math.min(...departurePrices),
+      highPrice: Math.max(...departurePrices),
+      offerCount: departurePrices.length,
+      priceCurrency: 'ZAR',
+      availability: 'https://schema.org/InStock',
+      url: canonicalUrl,
+    } : fromPrice ? {
       '@type': 'Offer',
-      price: tour.pricePerPerson,
+      price: fromPrice,
       priceCurrency: 'ZAR',
       availability: tour.status === 'active' ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
       url: canonicalUrl,
@@ -110,8 +133,20 @@ export default async function TourPage({ params }: { params: { id: string } }) {
     <>
       <JsonLd data={productJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
+      {departures.slice(0, 8).map(d => (
+        <JsonLd
+          key={d.id}
+          data={departureEventJsonLd(d, {
+            siteUrl: SITE_URL,
+            name: tour.name,
+            description: tour.description || undefined,
+            meetingPoint: tour.meetingPoint,
+            inclusions: tour.included,
+          })}
+        />
+      ))}
       <TrackView event="tour_view" properties={{ id: tour.id, name: tour.name, region: regionName }} />
-      <TourDetail tour={tour} nearbyStays={nearbyStays} />
+      <TourDetail tour={tour} nearbyStays={nearbyStays} initialDepartures={departures} />
     </>
   )
 }
