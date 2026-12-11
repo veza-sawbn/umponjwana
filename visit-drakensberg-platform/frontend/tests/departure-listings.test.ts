@@ -85,6 +85,26 @@ describe('trailTourDates', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ id: 'a', spots_remaining: 7, spots_total: 10, price_per_person: 6451, duration: '4 days' })
   })
+  it('carries the detail the merged hike-page list shows', () => {
+    const [row] = trailTourDates(
+      [dep({ inclusions: ['Meals'], packages: [{ id: 'p1' }, { id: 'p2' }] as never })],
+      [tour({})],
+      'mafadi',
+      TODAY,
+    )
+    expect(row).toMatchObject({
+      href: '/experiences/dep-1',
+      returnDate: '2027-04-27',
+      meetingPoint: 'Injisuthi',
+      inclusions: ['Meals'],
+      rateOptions: 2,
+    })
+  })
+  it('falls back to the tour inclusions', () => {
+    const [row] = trailTourDates([dep({})], [tour({})], 'mafadi', TODAY)
+    expect(row.inclusions).toEqual(['Guide'])
+    expect(row.rateOptions).toBeUndefined()
+  })
 })
 
 describe('departureEventJsonLd', () => {

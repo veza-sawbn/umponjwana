@@ -9,7 +9,6 @@ import TrackView from '@/components/analytics/TrackView'
 import JsonLd from '@/components/seo/JsonLd'
 import { getDepartures } from '@/lib/departures'
 import { getTours } from '@/lib/tours'
-import { getExperiencesByTrail } from '@/lib/experiences'
 import { todayISO } from '@/lib/upcoming'
 import { departureEventJsonLd, isBookableDeparture, trailTourDates } from '@/lib/departure-listings'
 
@@ -122,12 +121,11 @@ export default async function HikePage({ params }: { params: { id: string } }) {
 
   // Fetch related content in parallel — these never block the 404 check above.
   // `trail!` because notFound() is typed as `never` but TS doesn't narrow past it.
-  const [relatedProperties, relatedActivities, allDepartures, tours, experiences] = await Promise.all([
+  const [relatedProperties, relatedActivities, allDepartures, tours] = await Promise.all([
     resolveRelatedProperties(trail!),
     resolveRelatedActivities(trail!),
     getDepartures(publicSupabase).catch(() => []),
     getTours(publicSupabase).catch(() => []),
-    getExperiencesByTrail(trail!.id, publicSupabase).catch(() => []),
   ])
   const today = todayISO()
   const departureRows = trailTourDates(allDepartures, tours, trail.id, today)
@@ -183,7 +181,6 @@ export default async function HikePage({ params }: { params: { id: string } }) {
         relatedProperties={relatedProperties}
         relatedActivities={relatedActivities}
         initialDepartures={departureRows}
-        initialExperiences={experiences}
       />
     </>
   )

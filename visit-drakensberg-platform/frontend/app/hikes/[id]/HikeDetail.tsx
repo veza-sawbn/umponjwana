@@ -6,12 +6,10 @@ import Footer from '@/components/layout/Footer'
 import { ArrowLeft, Mountain, Clock, TrendingUp, Users, Star, CheckCircle, ChevronRight, X, Bed, Zap } from 'lucide-react'
 import { getTrailSummaries, Trail, trailCategory } from '@/lib/trails'
 import UpcomingDepartures from '@/components/tours/UpcomingDepartures'
-import TrailExperiences from '@/components/experiences/TrailExperiences'
 import { getDepartures } from '@/lib/departures'
 import { todayISO } from '@/lib/upcoming'
 import { trailTourDates } from '@/lib/departure-listings'
 import { getTours } from '@/lib/tours'
-import { getExperiencesByTrail, type TrekkingExperience } from '@/lib/experiences'
 import { publicSupabase } from '@/lib/supabase-public'
 import { backgroundPositionStyle } from '@/lib/image-position'
 import type { TourDate } from '@/components/tours/UpcomingDepartures'
@@ -46,9 +44,9 @@ const TRAIL_COLOR: Record<string, string> = {
  * Client island rendered inside the server shell (page.tsx), which already
  * resolved `trail` for generateMetadata/JSON-LD and 404s server-side if the
  * id doesn't exist. This component keeps its own client-side fetch for
- * related trails. Upcoming departures and marketplace experiences arrive
- * from the server too (so crawlers and AI agents see dates and prices) and
- * are re-read here after mount, since seat counts are time-sensitive. See
+ * related trails. Upcoming departures arrive from the server too (so
+ * crawlers and AI agents see dates and prices) and are re-read here after
+ * mount, since seat counts are time-sensitive. See
  * docs/destination-graph/PHASE_B.md.
  */
 export default function HikeDetail({
@@ -56,20 +54,19 @@ export default function HikeDetail({
   relatedProperties = [],
   relatedActivities = [],
   initialDepartures = [],
-  initialExperiences = [],
 }: {
   trail: Trail
   relatedProperties?: Property[]
   relatedActivities?: Activity[]
   initialDepartures?: TourDate[]
-  initialExperiences?: TrekkingExperience[]
 }) {
   const [allTrails, setAllTrails] = useState<Trail[]>([])
   const [lightboxImg, setLightboxImg] = useState<string | null>(null)
   // Seeded from the server shell (page.tsx) so bookable dates and prices
-  // are in the first HTML; refreshed below so seat counts are live.
+  // are in the first HTML; refreshed below so seat counts are live. This
+  // is the trail's one departures list: each row books (Add to Trip),
+  // compares and links to the departure's own /experiences/[id] page.
   const [departures, setDepartures] = useState<TourDate[]>(initialDepartures)
-  const [experiences, setExperiences] = useState<TrekkingExperience[]>(initialExperiences)
 
   useEffect(() => {
     // publicSupabase (session-less) — the departures below are bookable
@@ -83,7 +80,6 @@ export default function HikeDetail({
     Promise.all([getDepartures(publicSupabase), getTours(publicSupabase)])
       .then(([all, tours]) => setDepartures(trailTourDates(all, tours, trail.id, todayISO())))
       .catch(() => {})
-    getExperiencesByTrail(trail.id, publicSupabase).then(setExperiences).catch(() => {})
   }, [trail.id])
 
   const diff = trail.difficulty
@@ -219,13 +215,12 @@ export default function HikeDetail({
             {/* Upcoming departures */}
             <UpcomingDepartures
               dates={departures}
-              context="Guided departures and experiences on this trail"
+              context="Scheduled guided departures on this trail, from verified local operators"
               trailRegion={trail.region}
               customDatesHref={`/experiences/request?trail=${encodeURIComponent(trail.id)}`}
+              compareTrailId={trail.id}
             />
 
-            {/* Marketplace: upcoming trekking experiences on this trail */}
-            <TrailExperiences trailId={trail.id} experiences={experiences} />
 
             {/* Multi-day breakdown */}
             {trail.is_multi_day && trail.days.length > 0 && (

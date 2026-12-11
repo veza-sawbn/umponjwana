@@ -62,6 +62,11 @@ export function trailTourDates(all: Departure[], tours: Tour[], trailId: string,
         tourDays: d.tourDays ?? 1,
         childPrice: tour?.childMaxAge ? (tour.childPrice || d.pricePerPerson || 0) : undefined,
         childMaxAge: tour?.childMaxAge || undefined,
+        href: `/experiences/${d.id}`,
+        returnDate: addDaysISO(d.date, Math.max(1, d.tourDays ?? 1) - 1),
+        meetingPoint: tour?.meetingPoint || undefined,
+        inclusions: d.inclusions && d.inclusions.length > 0 ? d.inclusions : (tour?.included ?? []),
+        rateOptions: d.packages?.length || undefined,
       }
     })
 }
