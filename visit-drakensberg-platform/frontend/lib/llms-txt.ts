@@ -188,7 +188,7 @@ export function buildLlmsTxt(data: LlmsTxtData): string {
     `Generated ${shortDate(today)} from live listings. Prices are in South African rand (ZAR). Prices, dates and spaces change; the linked page is always the source of truth, and bookings are made on the site.`,
     '',
     'Key facts:',
-    '- The Drakensberg is usually described in three areas: Northern (Royal Natal, Thukela Falls, the Amphitheatre), Central (Champagne Castle, Cathedral Peak, Giant\'s Castle, Injisuthi) and Southern (Sani Pass, Underberg, Himeville).',
+    '- Listings are grouped into three regions: Northern, Central and Southern Drakensberg (see Regions below).',
     '- A guided tour is a reusable trip product; each tour runs on scheduled, dated departures with their own price and spaces. Guests can join a departure or request custom dates.',
     ...(guidedTrails.length > 0 ? [`- Trails with scheduled guided departures right now: ${guidedTrails.map(clean).join(', ')}.`] : []),
     '- Conservation (park entry) fees apply in the park; a tour\'s inclusions say whether they are covered.',
