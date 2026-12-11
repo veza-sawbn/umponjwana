@@ -9,6 +9,7 @@ import UpcomingDepartures from '@/components/tours/UpcomingDepartures'
 import TrailExperiences from '@/components/experiences/TrailExperiences'
 import { getDepartures } from '@/lib/departures'
 import { todayISO } from '@/lib/upcoming'
+import { trailTourDates } from '@/lib/departure-listings'
 import { getTours } from '@/lib/tours'
 import { getExperiencesByTrail, type TrekkingExperience } from '@/lib/experiences'
 import { publicSupabase } from '@/lib/supabase-public'
@@ -45,24 +46,30 @@ const TRAIL_COLOR: Record<string, string> = {
  * Client island rendered inside the server shell (page.tsx), which already
  * resolved `trail` for generateMetadata/JSON-LD and 404s server-side if the
  * id doesn't exist. This component keeps its own client-side fetch for
- * related trails, upcoming departures and marketplace experiences — those
- * are either time-sensitive booking data or a secondary "other trails" list,
- * neither of which needs to block the server response. See
+ * related trails. Upcoming departures and marketplace experiences arrive
+ * from the server too (so crawlers and AI agents see dates and prices) and
+ * are re-read here after mount, since seat counts are time-sensitive. See
  * docs/destination-graph/PHASE_B.md.
  */
 export default function HikeDetail({
   trail,
   relatedProperties = [],
   relatedActivities = [],
+  initialDepartures = [],
+  initialExperiences = [],
 }: {
   trail: Trail
   relatedProperties?: Property[]
   relatedActivities?: Activity[]
+  initialDepartures?: TourDate[]
+  initialExperiences?: TrekkingExperience[]
 }) {
   const [allTrails, setAllTrails] = useState<Trail[]>([])
   const [lightboxImg, setLightboxImg] = useState<string | null>(null)
-  const [departures, setDepartures] = useState<TourDate[]>([])
-  const [experiences, setExperiences] = useState<TrekkingExperience[]>([])
+  // Seeded from the server shell (page.tsx) so bookable dates and prices
+  // are in the first HTML; refreshed below so seat counts are live.
+  const [departures, setDepartures] = useState<TourDate[]>(initialDepartures)
+  const [experiences, setExperiences] = useState<TrekkingExperience[]>(initialExperiences)
 
   useEffect(() => {
     // publicSupabase (session-less) — the departures below are bookable
@@ -73,38 +80,10 @@ export default function HikeDetail({
     // difficulty), no image or artwork — so the lightweight summary read is
     // enough. See lib/trails.ts's getTrailSummaries().
     getTrailSummaries(publicSupabase).then(setAllTrails)
-    Promise.all([getDepartures(publicSupabase), getTours(publicSupabase)]).then(([all, tours]) => {
-      const activeTourIds = new Set(tours.filter(t => t.status === 'active').map(t => t.id))
-      const tourById = new Map(tours.map(t => [t.id, t]))
-      const today = todayISO()
-      const tourDates: TourDate[] = all
-        .filter(d => d.trailId === trail.id && d.date >= today && d.status !== 'full' && activeTourIds.has(d.tourId))
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .map(d => {
-          // A child rate lives on the parent Tour (lib/tours.ts), applying
-          // across every departure and pricing tier of that tour — only
-          // set here when the tour has an age cutoff configured.
-          const tour = tourById.get(d.tourId)
-          return {
-            id: d.id,
-            date: d.date,
-            type: 'guide' as const,
-            operator: d.supplierName || d.tour,
-            tourName: d.tour,
-            guide: d.guide || undefined,
-            supplierId: d.supplierId,
-            spots_total: d.maxSeats,
-            spots_remaining: d.maxSeats - d.bookedSeats,
-            price_per_person: d.pricePerPerson,
-            duration: `${d.tourDays ?? 1} day${(d.tourDays ?? 1) > 1 ? 's' : ''}`,
-            tourDays: d.tourDays ?? 1,
-            childPrice: tour?.childMaxAge ? (tour.childPrice || d.pricePerPerson || 0) : undefined,
-            childMaxAge: tour?.childMaxAge || undefined,
-          }
-        })
-      setDepartures(tourDates)
-    })
-    getExperiencesByTrail(trail.id, publicSupabase).then(setExperiences)
+    Promise.all([getDepartures(publicSupabase), getTours(publicSupabase)])
+      .then(([all, tours]) => setDepartures(trailTourDates(all, tours, trail.id, todayISO())))
+      .catch(() => {})
+    getExperiencesByTrail(trail.id, publicSupabase).then(setExperiences).catch(() => {})
   }, [trail.id])
 
   const diff = trail.difficulty

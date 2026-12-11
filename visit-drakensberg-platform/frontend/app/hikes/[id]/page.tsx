@@ -7,6 +7,11 @@ import { publicSupabase } from '@/lib/supabase-public'
 import HikeDetail from './HikeDetail'
 import TrackView from '@/components/analytics/TrackView'
 import JsonLd from '@/components/seo/JsonLd'
+import { getDepartures } from '@/lib/departures'
+import { getTours } from '@/lib/tours'
+import { getExperiencesByTrail } from '@/lib/experiences'
+import { todayISO } from '@/lib/upcoming'
+import { departureEventJsonLd, isBookableDeparture, trailTourDates } from '@/lib/departure-listings'
 
 // Server shell — same pattern as app/regions/[slug]/page.tsx. Trail has no
 // seoTitle/seoDescription populated yet (GraphFields fields exist but
@@ -26,7 +31,10 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://visitdrakensberg.c
 // ISR — trail content (route, elevation, permits) changes infrequently,
 // but more often than region/reserve/town copy. See
 // docs/destination-graph/PHASE_D.md.
-export const revalidate = 1800
+// Bookable departures are rendered here too, so this is shorter than the
+// trail content alone would need; HikeDetail refreshes seat counts after
+// mount regardless.
+export const revalidate = 600
 
 // Previously fetched every trail (the whole 10.2MB `trails` row) just to
 // .find() this one — the same query that times out at that size (see
@@ -114,10 +122,19 @@ export default async function HikePage({ params }: { params: { id: string } }) {
 
   // Fetch related content in parallel — these never block the 404 check above.
   // `trail!` because notFound() is typed as `never` but TS doesn't narrow past it.
-  const [relatedProperties, relatedActivities] = await Promise.all([
+  const [relatedProperties, relatedActivities, allDepartures, tours, experiences] = await Promise.all([
     resolveRelatedProperties(trail!),
     resolveRelatedActivities(trail!),
+    getDepartures(publicSupabase).catch(() => []),
+    getTours(publicSupabase).catch(() => []),
+    getExperiencesByTrail(trail!.id, publicSupabase).catch(() => []),
   ])
+  const today = todayISO()
+  const departureRows = trailTourDates(allDepartures, tours, trail.id, today)
+  const activeTours = new Map(tours.filter(t => t.status === 'active').map(t => [t.id, t]))
+  const bookable = allDepartures
+    .filter(d => d.trailId === trail.id && activeTours.has(d.tourId) && isBookableDeparture(d, today))
+    .sort((a, b) => a.date.localeCompare(b.date))
 
   const canonicalUrl = `${SITE_URL}/hikes/${trail.slug || trail.id}`
 
@@ -145,11 +162,28 @@ export default async function HikePage({ params }: { params: { id: string } }) {
     <>
       <JsonLd data={attractionJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
+      {bookable.slice(0, 8).map(d => {
+        const tour = activeTours.get(d.tourId)
+        return (
+          <JsonLd
+            key={d.id}
+            data={departureEventJsonLd(d, {
+              siteUrl: SITE_URL,
+              name: tour?.name || trail.name,
+              description: tour?.description || undefined,
+              meetingPoint: tour?.meetingPoint,
+              inclusions: tour?.included,
+            })}
+          />
+        )
+      })}
       <TrackView event="trail_view" properties={{ id: trail.id, name: trail.name, region: trail.region, difficulty: trail.difficulty }} />
       <HikeDetail
         trail={trail}
         relatedProperties={relatedProperties}
         relatedActivities={relatedActivities}
+        initialDepartures={departureRows}
+        initialExperiences={experiences}
       />
     </>
   )

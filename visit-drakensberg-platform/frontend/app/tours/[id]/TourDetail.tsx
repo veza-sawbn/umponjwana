@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { getDepartures, type Departure } from '@/lib/departures'
 import { todayISO } from '@/lib/upcoming'
+import { bookableDeparturesForTour, tourFromPrice } from '@/lib/departure-listings'
 import { publicSupabase } from '@/lib/supabase-public'
 import type { Tour } from '@/lib/tours'
 import type { NearbyStayResult } from '@/lib/modules'
@@ -34,18 +35,21 @@ function formatDate(iso: string) {
  * fetch, so it renders in the initial server HTML exactly like `tour`
  * itself does — see docs/destination-graph/PHASE_C.md.
  */
-export default function TourDetail({ tour, nearbyStays }: { tour: Tour; nearbyStays: NearbyStayResult[] }) {
-  const [departures, setDepartures] = useState<Departure[]>([])
+export default function TourDetail({ tour, nearbyStays, initialDepartures = [] }: { tour: Tour; nearbyStays: NearbyStayResult[]; initialDepartures?: Departure[] }) {
+  // Seeded from the server shell so dates and prices are in the first HTML;
+  // refreshed after mount so seat counts are live for the visitor.
+  const [departures, setDepartures] = useState<Departure[]>(initialDepartures)
 
   useEffect(() => {
-    const today = todayISO()
     // publicSupabase (session-less) — matches the server shell's own read, so
     // a signed-in admin or ops session sees the same bookable departures a
     // visitor does, not a suspended supplier's. See lib/supabase-public.ts.
-    getDepartures(publicSupabase).then(all =>
-      setDepartures(all.filter(d => d.tourId === tour.id && d.date >= today && d.status !== 'full').sort((a, b) => a.date.localeCompare(b.date)))
-    )
+    getDepartures(publicSupabase)
+      .then(all => setDepartures(bookableDeparturesForTour(all, tour.id, todayISO())))
+      .catch(() => {})
   }, [tour.id])
+
+  const fromPrice = tourFromPrice(tour, departures)
 
   const diff = tour.difficulty
   const diffColor = DIFF_COLOR[diff] || '#2d6a4f'
@@ -79,7 +83,7 @@ export default function TourDetail({ tour, nearbyStays }: { tour: Tour; nearbySt
                   type: 'tour',
                   title: tour.name,
                   location: tour.trailName || 'Drakensberg',
-                  price: tour.pricePerPerson,
+                  price: fromPrice,
                   rating: tour.rating || undefined,
                 }}
               />
@@ -188,7 +192,7 @@ export default function TourDetail({ tour, nearbyStays }: { tour: Tour; nearbySt
             <div className="bg-white border border-gray-200 p-6 sticky top-24">
               <div className="mb-5">
                 <p className="font-sans text-[10px] tracking-[0.12em] uppercase text-gray-400">From</p>
-                <p className="font-display italic text-3xl text-[#2d6a4f]">{formatMoney(tour.pricePerPerson)}<span className="font-sans text-sm text-gray-400"> pp</span></p>
+                <p className="font-display italic text-3xl text-[#2d6a4f]">{formatMoney(fromPrice)}<span className="font-sans text-sm text-gray-400"> pp</span></p>
                 {!!tour.groupDiscount && tour.groupDiscount > 0 && (
                   <p className="font-sans text-xs text-gray-400 mt-1">{tour.groupDiscount}% off for groups</p>
                 )}
