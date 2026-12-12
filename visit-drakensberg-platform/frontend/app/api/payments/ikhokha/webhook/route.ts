@@ -5,6 +5,7 @@ import { getSiteOrigin } from '@/lib/origin'
 import { sendOrderReceipt } from '@/lib/receipts-server'
 import { alertEvent, EVENTS } from '@/lib/observability'
 import { notifyServer, notifyServerMany } from '@/lib/notify-server'
+import { sendPaymentAlert } from '@/lib/payment-alerts'
 
 export const dynamic = 'force-dynamic'
 
@@ -103,6 +104,15 @@ export async function POST(req: Request) {
         getSiteOrigin(req),
       )
     }
+    // And the office inbox, so nobody has to sign in to find out.
+    await sendPaymentAlert(admin, {
+      kind: 'declined',
+      orderId: link.order_id,
+      amount: link.amount,
+      currency: link.currency,
+      reference: `ikhokha:${paylinkID}`,
+      origin: getSiteOrigin(req),
+    })
 
     return NextResponse.json({ ok: true })
   }
@@ -123,6 +133,7 @@ export async function POST(req: Request) {
     // recorded below (balance + tip) settles the invoice exactly.
     // tip_applied_at keeps a retried callback from crediting it twice.
     const tip = Number(link.tip_amount ?? 0)
+    let paidAfterExpiry = false
     if (tip > 0 && !link.tip_applied_at) {
       const { error: tipError } = await admin.rpc('vd_apply_order_tip', {
         p_order_id: link.order_id,
@@ -171,6 +182,7 @@ export async function POST(req: Request) {
         const { data: lateBooking } = await admin.from('vd_bookings')
           .select('reference, status, value').eq('id', order.booking_id).maybeSingle()
         if (lateBooking && lateBooking.status !== 'confirmed') {
+          paidAfterExpiry = true
           const { data: staff } = await admin.from('profiles').select('id').or('role.eq.admin,staff_role.eq.finance')
           if (staff && staff.length > 0) {
             await notifyServerMany(staff.map(f => (f as { id: string }).id), {
@@ -180,6 +192,16 @@ export async function POST(req: Request) {
               link: '/admin/orders',
             }, getSiteOrigin(req))
           }
+          await sendPaymentAlert(admin, {
+            kind: 'paid_after_expiry',
+            orderId: link.order_id,
+            amount: link.amount,
+            currency: link.currency,
+            reference: `ikhokha:${paylinkID}`,
+            tip,
+            note: `Booking ${lateBooking.reference} is ${lateBooking.status}.`,
+            origin: getSiteOrigin(req),
+          })
         }
       }
 
@@ -335,6 +357,21 @@ export async function POST(req: Request) {
         console.error('[ikhokha webhook] receipt email failed:', result.error)
       }
     }).catch(err => console.error('[ikhokha webhook] receipt email threw:', err))
+
+    // Tell the office inbox (info@visitdrakensberg.com by default — see
+    // lib/payment-alerts.ts). The paid-after-expiry case above already sent
+    // its own, more urgent alert. Fire-and-forget like the receipt.
+    if (!paidAfterExpiry) {
+      void sendPaymentAlert(admin, {
+        kind: 'paid',
+        orderId: link.order_id,
+        amount: link.amount,
+        currency: link.currency,
+        reference: `ikhokha:${paylinkID}`,
+        tip,
+        origin: getSiteOrigin(req),
+      })
+    }
   } catch (e) {
     // THE alert this application most needed and did not have: iKhokha has
     // taken the customer's money and we could not record it. The 500 below
