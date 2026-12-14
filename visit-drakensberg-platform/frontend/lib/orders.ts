@@ -326,8 +326,13 @@ export async function buildOrderLinesFromBooking(booking: SavedBooking): Promise
   }
 
   for (const shuttle of booking.shuttles) {
+    // Allocate the line to the transport partner the guest chose, so the
+    // order says who is actually driving. Falls back to the platform only
+    // when no partner was picked (dispatch assigns one later).
+    const shuttleSupplierId = shuttle.supplierId && UUID_RE.test(shuttle.supplierId) ? shuttle.supplierId : null
     lines.push({
-      supplierName: 'Visit Drakensberg',
+      supplierId: shuttleSupplierId,
+      supplierName: (shuttleSupplierId && shuttle.companyName) || 'Visit Drakensberg',
       category: 'shuttle',
       productId: shuttle.id,
       title: shuttle.label,
@@ -344,6 +349,8 @@ export async function buildOrderLinesFromBooking(booking: SavedBooking): Promise
         pickup: shuttle.pickup,
         destination: shuttle.destination,
         passengers: shuttle.passengers,
+        ...(shuttle.companyId ? { companyId: shuttle.companyId } : {}),
+        ...(shuttle.vehicleId ? { vehicleId: shuttle.vehicleId, vehicleName: shuttle.vehicleName } : {}),
       },
     })
   }
