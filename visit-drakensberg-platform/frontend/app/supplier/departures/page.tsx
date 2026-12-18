@@ -284,7 +284,7 @@ function ConfigureModal({ dep, tour, trailDayCount, onClose, onSaved }: { dep: D
 /* system): the guest already has a seat, so this just records who they are  */
 /* and reserves that seat here, without running them through checkout.       */
 
-const emptyGuestForm = { name: '', email: '', phone: '', seats: '1', notes: '', packageId: '', sendConfirmation: true }
+const emptyGuestForm = { name: '', email: '', phone: '', seats: '1', notes: '', packageId: '', sendConfirmation: true, overrideCapacity: false }
 
 async function sendGuestConfirmation(guestId: string): Promise<{ sent: boolean; error: string | null }> {
   try {
@@ -355,6 +355,11 @@ function GuestsModal({
   }, [dep.id])
 
   const seatsLeft = Math.max(0, dep.maxSeats - bookedSeats)
+  const overBy = Math.max(0, bookedSeats - dep.maxSeats)
+  // Seats this entry would take beyond what's left. Positive means the
+  // departure can't fit them without the capacity override.
+  const requestedSeats = Math.max(1, Math.floor(+form.seats || 1))
+  const shortBy = Math.max(0, requestedSeats - seatsLeft)
   // The rates this departure actually offers, resolved live against the
   // tour's pricing tiers — same source the guest picks from at checkout —
   // so the supplier records exactly which rate a manually-added guest paid.
@@ -362,6 +367,12 @@ function GuestsModal({
 
   async function handleAdd() {
     if (!form.name.trim()) { setError('Guest name is required.'); return }
+    if (shortBy > 0 && !form.overrideCapacity) {
+      setError(seatsLeft === 0
+        ? 'This departure is fully booked. Tick "Override capacity" to add this guest anyway.'
+        : `Only ${seatsLeft} seat${seatsLeft === 1 ? '' : 's'} left. Tick "Override capacity" to add this guest anyway.`)
+      return
+    }
     setError('')
     setNotice('')
     setSaving(true)
@@ -374,6 +385,7 @@ function GuestsModal({
         seats: +form.seats || 1,
         notes: form.notes,
         packageId: form.packageId || undefined,
+        overrideCapacity: shortBy > 0 && form.overrideCapacity,
       })
       setGuests(g => [...g, guest])
       setForm(emptyGuestForm)
@@ -425,7 +437,11 @@ function GuestsModal({
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-display italic text-xl text-black/90">Guests</h2>
-            <p className="font-sans text-xs text-black/40 mt-0.5">{dep.tour} · {dep.date} · {seatsLeft} seat{seatsLeft === 1 ? '' : 's'} left</p>
+            <p className="font-sans text-xs text-black/40 mt-0.5">
+              {dep.tour} · {dep.date} · {overBy > 0
+                ? <span className="text-amber-700">{bookedSeats}/{dep.maxSeats} booked · {overBy} over capacity</span>
+                : seatsLeft === 0 ? 'Fully booked' : `${seatsLeft} seat${seatsLeft === 1 ? '' : 's'} left`}
+            </p>
           </div>
           <button onClick={onClose} className="text-black/30 hover:text-black/60"><X size={18} /></button>
         </div>
@@ -481,6 +497,9 @@ function GuestsModal({
                 <div className="min-w-0">
                   <p className="font-sans text-sm text-black/80 truncate">
                     {g.name} <span className="text-black/35">· {g.seats} seat{g.seats === 1 ? '' : 's'}{pkg ? ` · ${pkg.name}` : ''}</span>
+                    {g.overCapacity && (
+                      <span className="ml-2 font-sans text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">Over capacity</span>
+                    )}
                   </p>
                   {(g.email || g.phone) && (
                     <p className="font-sans text-xs text-black/40 truncate">{[g.email, g.phone].filter(Boolean).join(' · ')}</p>
@@ -545,6 +564,22 @@ function GuestsModal({
             />
             Send a confirmation email with their itinerary{!form.email.trim() && ' (needs an email address above)'}
           </label>
+          {shortBy > 0 && (
+            <label className="flex items-start gap-2 font-sans text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.overrideCapacity}
+                onChange={e => setForm(f => ({ ...f, overrideCapacity: e.target.checked }))}
+                className="accent-[#C9A96E] mt-0.5"
+              />
+              <span>
+                <span className="font-medium">Override capacity.</span>{' '}
+                {seatsLeft === 0 ? 'This departure is fully booked' : `Only ${seatsLeft} seat${seatsLeft === 1 ? '' : 's'} left`}
+                {' '}— add this guest anyway, {shortBy} seat{shortBy === 1 ? '' : 's'} over the {dep.maxSeats}-seat limit.
+                Online checkout stays closed while the departure is full.
+              </span>
+            </label>
+          )}
           {error && <p className="font-sans text-xs text-red-500">{error}</p>}
           {notice && <p className="font-sans text-xs text-[#2d6a4f]">{notice}</p>}
           <button onClick={handleAdd} disabled={saving} className="flex items-center gap-1.5 font-sans text-xs text-[#C9A96E] hover:text-[#b8965d] disabled:opacity-50">

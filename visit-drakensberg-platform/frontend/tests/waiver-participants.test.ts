@@ -9,7 +9,7 @@ const b = (o: Partial<DepartureBooking>): DepartureBooking => ({
 })
 const g = (o: Partial<DepartureGuest>): DepartureGuest => ({
   id: 'g1', departureId: 'd', supplierId: 's', name: 'Masego Mathibe', email: 'm@example.com',
-  phone: null, seats: 1, notes: 'Wix booking', packageId: null, createdAt: '', ...o,
+  phone: null, seats: 1, notes: 'Wix booking', packageId: null, overCapacity: false, createdAt: '', ...o,
 })
 
 describe('departureParticipants', () => {

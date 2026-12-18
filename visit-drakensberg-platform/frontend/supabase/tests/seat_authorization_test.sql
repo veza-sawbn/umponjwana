@@ -129,6 +129,36 @@ begin
     format('select vd_book_seats(%L, 20)', v_departure),
     'not enough seats available', 'capacity is still enforced');
 
+  -- The operator may deliberately overbook (20261218): the override skips the
+  -- capacity check, but only for someone already allowed to manage seats.
+  perform vdtest.act_as(v_guest);
+  perform vdtest.raises(
+    format('select vd_book_seats(%L, 20, true)', v_departure),
+    'not allowed to book seats',
+    'a customer cannot use the capacity override');
+
+  perform vdtest.act_as(v_operator);
+  perform vdtest.allows(
+    format('select vd_book_seats(%L, 20, true)', v_departure),
+    'the operator may add guests past capacity with the override');
+  perform vdtest.ok(
+    (select status = 'full'
+            and (value->>'bookedSeats')::int > (value->>'maxSeats')::int
+       from vd_entities where id = v_departure),
+    'an overbooked departure is full, past maxSeats');
+  perform vdtest.ok(
+    exists (select 1 from vd_audit_log
+             where action = 'departure.seats_overbooked' and entity_id = v_departure),
+    'an overbooking is audited as such');
+
+  -- Giving back one seat leaves it still over capacity, so it must stay full.
+  perform vdtest.allows(
+    format('select vd_release_seats(%L, 1)', v_departure),
+    'the operator may release a seat');
+  perform vdtest.ok(
+    (select status = 'full' from vd_entities where id = v_departure),
+    'releasing seats on an overbooked departure does not reopen it');
+
   -- And the booking left an audit trail, so a slow exhaustion attempt shows up.
   perform vdtest.ok(
     exists (select 1 from vd_audit_log

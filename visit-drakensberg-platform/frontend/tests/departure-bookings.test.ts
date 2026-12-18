@@ -8,7 +8,7 @@ import { duplicatedBooking, type DepartureBooking, type DepartureGuest } from '@
 
 const guest = (o: Partial<DepartureGuest>): DepartureGuest => ({
   id: 'g', departureId: 'd', supplierId: 's', name: 'Zimbini Nyezi', email: null, phone: null,
-  seats: 1, notes: null, packageId: null, createdAt: '', ...o,
+  seats: 1, notes: null, packageId: null, overCapacity: false, createdAt: '', ...o,
 })
 const booking = (o: Partial<DepartureBooking>): DepartureBooking => ({
   bookingId: 'b', reference: 'DBK-QKSYU8-KZN', status: 'confirmed', customerName: 'Zimbini Nyezi',
