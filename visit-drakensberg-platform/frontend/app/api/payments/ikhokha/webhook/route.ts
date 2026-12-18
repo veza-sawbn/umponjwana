@@ -303,6 +303,9 @@ export async function POST(req: Request) {
             title: `New booking ${confirmedBooking.reference}`,
             body: `${value?.customerName ?? 'A guest'} booked with you (${guests} guest${guests !== 1 ? 's' : ''}). Open your bookings for details.`,
             link: '/supplier/bookings',
+            // Most suppliers are run by VD Operations staff who never sign in
+            // as the supplier — tell them too, as browser-side bookings do.
+            includeManagers: true,
           }, getSiteOrigin(req))
         }
 

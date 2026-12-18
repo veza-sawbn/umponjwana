@@ -36,6 +36,14 @@ export type ServerNotification = {
   link?: string | null
   /** Skip the email and only record the row (rare — say why at the call site). */
   inAppOnly?: boolean
+  /**
+   * When the recipient is a supplier, also notify the VD Operations staff who
+   * run that supplier's portal for them — the server-side twin of notify()'s
+   * includeManagers / vd_notify's p_include_managers, with the same rules.
+   * Without it a managed supplier's notifications land on an account nobody
+   * signs in to: the ops person "acting as" them sees only their own bell.
+   */
+  includeManagers?: boolean
 }
 
 export type NotifyResult = { recorded: boolean; emailed: boolean; error: string | null }
@@ -67,6 +75,20 @@ function notificationHtml(o: {
  */
 export async function notifyServer(n: ServerNotification, origin: string): Promise<NotifyResult> {
   if (!n.userId) return { recorded: false, emailed: false, error: 'no recipient' }
+
+  if (n.includeManagers) {
+    const managers = await supplierManagerIds(n.userId)
+    const [own] = await Promise.all([
+      notifyServer({ ...n, includeManagers: false }, origin),
+      ...managers.map(employeeId => notifyServer({
+        ...n,
+        userId: employeeId,
+        includeManagers: false,
+        link: `/admin/operations/managed-suppliers/${n.userId}`,
+      }, origin)),
+    ])
+    return own
+  }
 
   const admin = supabaseAdmin()
   const result: NotifyResult = { recorded: false, emailed: false, error: null }
@@ -121,6 +143,34 @@ export async function notifyServer(n: ServerNotification, origin: string): Promi
   }
 
   return result
+}
+
+/**
+ * The ops staff actively assigned to run this supplier, with a permission
+ * that covers bookings or customers. Mirrors vd_notify (20261008_notify_rpc.sql).
+ * Never throws: an empty list just means the supplier alone is told.
+ */
+async function supplierManagerIds(supplierId: string): Promise<string[]> {
+  try {
+    const today = new Date().toISOString().slice(0, 10)
+    const { data, error } = await supabaseAdmin()
+      .from('vd_ops_assignments')
+      .select('employee_id, permissions, ended_at')
+      .eq('supplier_id', supplierId)
+      .eq('is_active', true)
+    if (error || !data) return []
+    const ids = data
+      .filter(a => !a.ended_at || String(a.ended_at) >= today)
+      .filter(a => {
+        const perms = (a.permissions ?? []) as string[]
+        return perms.includes('manage_customers') || perms.includes('view_bookings')
+      })
+      .map(a => a.employee_id as string)
+      .filter(id => id && id !== supplierId)
+    return Array.from(new Set(ids))
+  } catch {
+    return []
+  }
 }
 
 /** Notify several people about the same thing. Never throws. */
