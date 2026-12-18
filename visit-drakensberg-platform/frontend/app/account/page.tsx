@@ -84,7 +84,9 @@ function BookingCard({ b, onCancel }: { b: SavedBooking; onCancel?: (b: SavedBoo
             <Clock size={11} />
             {holdHasLapsed(b.holdExpiresAt)
               ? 'Your payment window has passed. Pay now to try to keep this booking.'
-              : `Dates confirmed. Pay by ${holdDeadlineLabel(b.holdExpiresAt)} to hold your room.`}
+              : b.stay
+                ? `Dates confirmed. Pay by ${holdDeadlineLabel(b.holdExpiresAt)} to hold your room.`
+                : `Your seat is held. Pay by ${holdDeadlineLabel(b.holdExpiresAt)} to keep it.`}
           </p>
         )}
         {b.status === 'declined' && b.declineReason && (

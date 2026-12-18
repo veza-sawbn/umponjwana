@@ -13,7 +13,7 @@ const guest = (o: Partial<DepartureGuest>): DepartureGuest => ({
 const booking = (o: Partial<DepartureBooking>): DepartureBooking => ({
   bookingId: 'b', reference: 'DBK-QKSYU8-KZN', status: 'confirmed', customerName: 'Zimbini Nyezi',
   customerEmail: 'z@example.com', seats: 1, packageId: null, rateTitle: null, bookedAt: '',
-  paymentOpen: false, releasesAt: null, ...o,
+  paymentOpen: false, releasesAt: null, heldByOperator: false, ...o,
 })
 
 describe('duplicatedBooking', () => {

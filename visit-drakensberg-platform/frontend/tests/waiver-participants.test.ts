@@ -5,7 +5,7 @@ import type { DepartureBooking, DepartureGuest } from '@/lib/departure-guests'
 const b = (o: Partial<DepartureBooking>): DepartureBooking => ({
   bookingId: 'b1', reference: 'DBK-1', status: 'confirmed', customerName: 'Prosperity Ngobeni',
   customerEmail: 'P@Example.com', seats: 1, packageId: null, rateTitle: null, bookedAt: '',
-  paymentOpen: false, releasesAt: null, ...o,
+  paymentOpen: false, releasesAt: null, heldByOperator: false, ...o,
 })
 const g = (o: Partial<DepartureGuest>): DepartureGuest => ({
   id: 'g1', departureId: 'd', supplierId: 's', name: 'Masego Mathibe', email: 'm@example.com',

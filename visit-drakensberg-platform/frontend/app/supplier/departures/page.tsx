@@ -2,7 +2,7 @@
 import { useState, useEffect, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { CalendarDays, Plus, Users, Trash2, ChevronLeft, X, Settings2, UserPlus, Mail, Pencil, ArrowUp, UserRound, Send } from 'lucide-react'
+import { CalendarDays, Plus, Users, Trash2, ChevronLeft, X, Settings2, UserPlus, Mail, Pencil, ArrowUp, UserRound, Send, Clock } from 'lucide-react'
 import { supabase } from '@/lib/auth'
 import { effectiveSupplierId } from '@/lib/effective-supplier'
 import { getSupplierEntities, type SupplierEntity } from '@/lib/supplier-entities'
@@ -24,6 +24,7 @@ import { getContacts, type Contact } from '@/lib/contacts'
 import ContactPicker from '@/components/admin/contacts/ContactPicker'
 import {
   getGuestsForDeparture, addManualGuest, removeManualGuest, getBookingsForDeparture, duplicatedBooking,
+  holdDepartureBooking, PAYMENT_HOLD_OPTIONS,
   type DepartureGuest, type DepartureBooking,
 } from '@/lib/departure-guests'
 
@@ -286,6 +287,10 @@ function ConfigureModal({ dep, tour, trailDayCount, onClose, onSaved }: { dep: D
 
 const emptyGuestForm = { name: '', email: '', phone: '', seats: '1', notes: '', packageId: '', sendConfirmation: true, overrideCapacity: false }
 
+function fmtHold(iso: string): string {
+  return new Date(iso).toLocaleString('en-ZA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
 async function sendGuestConfirmation(guestId: string): Promise<{ sent: boolean; error: string | null }> {
   try {
     const res = await fetch('/api/departure-guests/send-confirmation', {
@@ -311,6 +316,9 @@ function GuestsModal({
   const [saving, setSaving] = useState(false)
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [sendingId, setSendingId] = useState<string | null>(null)
+  // The unpaid booking whose "Hold seat" choices are open, and the one saving.
+  const [holdPickerId, setHoldPickerId] = useState<string | null>(null)
+  const [holdingId, setHoldingId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   // Visit Drakensberg staff (admin, finance, operations) can pick the guest
@@ -406,6 +414,22 @@ function GuestsModal({
     }
   }
 
+  async function handleHold(b: DepartureBooking, hours: number) {
+    setHoldingId(b.bookingId)
+    setError('')
+    setNotice('')
+    try {
+      const until = await holdDepartureBooking(b.bookingId, dep.id, hours)
+      setBookings(bs => bs.map(x => x.bookingId === b.bookingId ? { ...x, releasesAt: until, heldByOperator: true } : x))
+      setHoldPickerId(null)
+      setNotice(`${b.customerName}'s seat${b.seats === 1 ? ' is' : 's are'} held until ${fmtHold(until)}. We've let them know to pay before then.`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not hold these seats.')
+    } finally {
+      setHoldingId(null)
+    }
+  }
+
   async function handleResend(guest: DepartureGuest) {
     setSendingId(guest.id)
     setNotice('')
@@ -454,9 +478,7 @@ function GuestsModal({
             {bookings.map(b => {
               const pkg = livePackages.find(p => p.id === b.packageId)
               const rate = pkg?.name ?? b.rateTitle?.match(/\(([^)]+)\)\s*$/)?.[1]
-              const releases = b.releasesAt
-                ? new Date(b.releasesAt).toLocaleString('en-ZA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-                : ''
+              const releases = b.releasesAt ? fmtHold(b.releasesAt) : ''
               return (
                 <div key={b.bookingId} className={`border rounded-lg px-3 py-2 ${b.status === 'pending' ? 'border-amber-200 bg-amber-50/40' : 'border-black/8'}`}>
                   <div className="flex items-start justify-between gap-3">
@@ -470,9 +492,32 @@ function GuestsModal({
                   <p className="font-sans text-xs text-black/40 truncate">{[b.customerEmail, b.reference].filter(Boolean).join(' · ')}</p>
                   {b.status === 'pending' && (
                     <p className="font-sans text-[11px] text-amber-700 mt-0.5">
-                      {b.paymentOpen ? 'Payment page open. ' : 'Payment declined or not started. '}
-                      Seat{b.seats === 1 ? '' : 's'} released {releases ? `at ${releases}` : 'shortly'} unless they pay.
+                      {b.heldByOperator
+                        ? <>Held for payment. Seat{b.seats === 1 ? '' : 's'} released {releases ? `at ${releases}` : 'at the deadline'} unless they pay.</>
+                        : <>
+                            {b.paymentOpen ? 'Payment page open. ' : 'Payment declined or not started. '}
+                            Seat{b.seats === 1 ? '' : 's'} released {releases ? `at ${releases}` : 'shortly'} unless they pay.
+                          </>}
                     </p>
+                  )}
+                  {b.status === 'pending' && (
+                    holdPickerId === b.bookingId ? (
+                      <div className="flex flex-wrap items-center gap-2 mt-2">
+                        <span className="font-sans text-[11px] text-black/50">Hold {b.seats === 1 ? 'their seat' : 'their seats'} for</span>
+                        {PAYMENT_HOLD_OPTIONS.map(o => (
+                          <button key={o.hours} onClick={() => handleHold(b, o.hours)} disabled={holdingId === b.bookingId}
+                            className="font-sans text-[11px] px-2.5 py-1 rounded-full border border-[#C9A96E] text-[#8B6914] hover:bg-[#C9A96E]/10 disabled:opacity-40">
+                            {o.label}
+                          </button>
+                        ))}
+                        <button onClick={() => setHoldPickerId(null)} className="font-sans text-[11px] text-black/40 hover:text-black/60">Cancel</button>
+                      </div>
+                    ) : (
+                      <button onClick={() => setHoldPickerId(b.bookingId)}
+                        className="mt-1.5 flex items-center gap-1 font-sans text-[11px] font-medium text-[#8B6914] hover:text-[#C9A96E]">
+                        <Clock size={11} /> {b.heldByOperator ? 'Change hold' : 'Hold seat so they can pay'}
+                      </button>
+                    )
                   )}
                 </div>
               )

@@ -167,6 +167,8 @@ export type DepartureBooking = {
   paymentOpen: boolean
   /** When an unpaid booking gives its seats back, if nobody pays. */
   releasesAt: string | null
+  /** The release time is a payment deadline someone set (holdDepartureBooking), not the automatic one. */
+  heldByOperator: boolean
 }
 
 /** Checkout bookings holding seats on one departure, oldest first. */
@@ -190,7 +192,30 @@ export async function getBookingsForDeparture(departureId: string): Promise<Depa
     bookedAt: r.booked_at,
     paymentOpen: !!r.payment_open,
     releasesAt: r.releases_at ?? null,
+    heldByOperator: !!r.held_by_operator,
   }))
+}
+
+/** How long an operator can hold an unpaid booking's seats, in hours. */
+export const PAYMENT_HOLD_OPTIONS = [
+  { hours: 24, label: '24 hours' },
+  { hours: 72, label: '3 days' },
+  { hours: 168, label: '7 days' },
+] as const
+
+/**
+ * Keeps an unpaid checkout booking's seats on this departure until the guest
+ * pays, instead of releasing them 30 minutes after checkout. The server caps
+ * the deadline at 7 days and at the start of the departure day, notifies the
+ * guest, and returns the deadline it actually set (ISO string).
+ */
+export async function holdDepartureBooking(bookingId: string, departureId: string, hours: number): Promise<string> {
+  const until = new Date(Date.now() + hours * 3600_000).toISOString()
+  const { data, error } = await supabase.rpc('vd_hold_departure_booking', {
+    p_booking_id: bookingId, p_departure_id: departureId, p_until: until,
+  })
+  if (error) throw new Error(error.message || 'Could not hold these seats.')
+  return data as string
 }
 
 /**
