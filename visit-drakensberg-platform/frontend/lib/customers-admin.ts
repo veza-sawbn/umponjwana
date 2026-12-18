@@ -1,5 +1,6 @@
 import { supabase } from './auth'
 import { formatMoney } from './allocation'
+import { profileDetailLabel, splitChoices } from './waiver-custom-fields'
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Admin CRM reads (§7 "Customer Management System", §18 "Customer 360 View").
@@ -180,6 +181,35 @@ export async function getCustomerById(userId: string): Promise<CustomerProfile |
     favouriteActivities: crm?.favourite_activities ?? [],
     acquisitionSource: crm?.acquisition_source ?? null,
   }
+}
+
+export type TravellerDetail = { key: string; label: string; value: string; updatedAt: string; source: string }
+
+/**
+ * Details the customer has given through waiver forms — dietary needs,
+ * allergies and so on (vd_traveller_details, 20261219_waiver_custom_fields.sql).
+ * Stored by email, so details given before the account existed are included.
+ */
+export async function getTravellerDetails(userId: string, email: string): Promise<TravellerDetail[]> {
+  const e = email.trim().toLowerCase()
+  let q = supabase.from('vd_traveller_details').select('detail_key, value, updated_at, source')
+  q = e ? q.or(`user_id.eq.${userId},email.eq.${JSON.stringify(e)}`) : q.eq('user_id', userId)
+  const { data, error } = await q.order('updated_at', { ascending: false })
+  if (error) { console.error('[customers-admin] traveller details fetch failed:', error); return [] }
+  const seen = new Set<string>()
+  const out: TravellerDetail[] = []
+  for (const r of data ?? []) {
+    if (seen.has(r.detail_key)) continue
+    seen.add(r.detail_key)
+    out.push({
+      key: r.detail_key,
+      label: profileDetailLabel(r.detail_key) ?? r.detail_key,
+      value: splitChoices(r.value).join(', '),
+      updatedAt: r.updated_at,
+      source: r.source,
+    })
+  }
+  return out
 }
 
 /** Segment names this customer currently belongs to (computed membership,

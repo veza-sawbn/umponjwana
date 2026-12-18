@@ -24,6 +24,10 @@ import {
   openWaiver, submitWaiver, submitSharedWaiver, WAIVER_FIELD_LABELS,
   type OpenWaiver,
 } from '@/lib/waivers'
+import {
+  customAnswerKey, joinChoices, splitChoices, validateCustomAnswers, PLACEMENT_SECTION_TITLE,
+  type WaiverCustomField, type WaiverCustomFieldPlacement,
+} from '@/lib/waiver-custom-fields'
 
 const inp = 'w-full font-sans text-sm border border-black/15 rounded-lg px-3 py-2.5 outline-none focus:border-[#2d6a4f] bg-white'
 const lbl = 'block font-sans text-xs tracking-[0.08em] uppercase text-black/40 mb-1.5'
@@ -145,6 +149,105 @@ function SignaturePad({ onChange }: { onChange: (dataUrl: string | null) => void
   )
 }
 
+/** One operator-defined question. Answers are always strings — see lib/waiver-custom-fields.ts. */
+function CustomFieldInput({
+  field, value, onChange,
+}: {
+  field: WaiverCustomField
+  value: string
+  onChange: (v: string) => void
+}) {
+  const id = `cf-${field.id}`
+  let control: React.ReactNode
+  switch (field.type) {
+    case 'textarea':
+      control = <textarea id={id} rows={3} value={value} onChange={e => onChange(e.target.value)} className={`${inp} resize-none`} />
+      break
+    case 'select':
+      control = (
+        <select id={id} value={value} onChange={e => onChange(e.target.value)} className={`${inp} h-[42px]`}>
+          <option value="">Choose…</option>
+          {(field.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
+        </select>
+      )
+      break
+    case 'multi_select': {
+      const picked = new Set(splitChoices(value))
+      control = (
+        <div className="flex flex-wrap gap-2">
+          {(field.options ?? []).map(o => {
+            const on = picked.has(o)
+            return (
+              <button
+                key={o}
+                type="button"
+                aria-pressed={on}
+                onClick={() => {
+                  const next = (field.options ?? []).filter(x => (x === o ? !on : picked.has(x)))
+                  onChange(joinChoices(next))
+                }}
+                className={`font-sans text-sm px-3.5 py-2 rounded-full border transition-colors ${
+                  on ? 'bg-[#2d6a4f] text-white border-[#2d6a4f]' : 'bg-white border-black/15 text-black/65'
+                }`}
+              >
+                {o}
+              </button>
+            )
+          })}
+        </div>
+      )
+      break
+    }
+    case 'yes_no':
+      control = (
+        <div className="flex gap-2">
+          {['Yes', 'No'].map(o => (
+            <button
+              key={o}
+              type="button"
+              aria-pressed={value === o}
+              onClick={() => onChange(value === o ? '' : o)}
+              className={`flex-1 font-sans text-sm py-2.5 rounded-lg border transition-colors ${
+                value === o ? 'bg-[#2d6a4f] text-white border-[#2d6a4f]' : 'bg-white border-black/15 text-black/65'
+              }`}
+            >
+              {o}
+            </button>
+          ))}
+        </div>
+      )
+      break
+    default:
+      control = (
+        <input
+          id={id}
+          type={field.type === 'phone' ? 'tel' : field.type === 'text' ? 'text' : field.type}
+          inputMode={field.type === 'number' ? 'decimal' : undefined}
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          className={field.type === 'date'
+            ? `${inp} appearance-none min-w-0 max-w-full h-[42px] [&::-webkit-date-and-time-value]:text-left`
+            : inp}
+        />
+      )
+  }
+  return (
+    <div>
+      <label htmlFor={id} className={lbl}>
+        {field.label}
+        {!field.required && <span className="normal-case tracking-normal text-black/25"> optional</span>}
+      </label>
+      {control}
+      {field.help && <p className="font-sans text-xs text-black/30 mt-1">{field.help}</p>}
+      {field.profileKey && (
+        <p className="font-sans text-[11px] text-[#2d6a4f]/80 mt-1">
+          Also saved to your Visit Drakensberg traveller profile, so you needn&apos;t repeat it next time.
+        </p>
+      )}
+    </div>
+  )
+}
+
 export default function WaiverSigningPage() {
   const { token } = useParams<{ token: string }>()
   const [state, setState] = useState<OpenWaiver | null>(null)
@@ -183,6 +286,9 @@ export default function WaiverSigningPage() {
       setError('Please enter a valid email address, or leave it blank.')
       return
     }
+
+    const customProblem = validateCustomAnswers(state.template.fields.custom, answers)
+    if (customProblem) { setError(customProblem); return }
 
     const missing = state.template.clauses.find(
       c => c.required && !acknowledged[c.id],
@@ -293,6 +399,27 @@ export default function WaiverSigningPage() {
   }
 
   const { request, template, supplierName } = state
+  const customFields = template.fields.custom ?? []
+  const customAt = (placement: WaiverCustomFieldPlacement) =>
+    customFields.filter(f => (f.placement ?? 'details') === placement)
+  const renderCustom = (f: WaiverCustomField) => (
+    <CustomFieldInput
+      key={f.id}
+      field={f}
+      value={answers[customAnswerKey(f.id)] ?? ''}
+      onChange={v => setAnswers(a => ({ ...a, [customAnswerKey(f.id)]: v }))}
+    />
+  )
+  const customSection = (placement: Exclude<WaiverCustomFieldPlacement, 'details'>) => {
+    const list = customAt(placement)
+    if (list.length === 0) return null
+    return (
+      <section className="bg-white border border-black/8 rounded-xl p-5 space-y-4">
+        <h2 className="font-display italic text-lg text-black/90">{PLACEMENT_SECTION_TITLE[placement]}</h2>
+        {list.map(renderCustom)}
+      </section>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-[#F7F5F2]">
@@ -384,7 +511,11 @@ export default function WaiverSigningPage() {
               <p className="font-sans text-xs text-black/30 mt-1">{f.hint}</p>
             </div>
           ))}
+
+          {customAt('details').map(renderCustom)}
         </section>
+
+        {customSection('before_clauses')}
 
         {/* Clauses */}
         <section className="bg-white border border-black/8 rounded-xl p-5">
@@ -406,6 +537,8 @@ export default function WaiverSigningPage() {
             ))}
           </div>
         </section>
+
+        {customSection('after_clauses')}
 
         {/* Signature */}
         <section className="bg-white border border-black/8 rounded-xl p-5 space-y-4">

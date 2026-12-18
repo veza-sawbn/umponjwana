@@ -14,7 +14,7 @@
  */
 
 import {
-  WAIVER_FIELD_LABELS,
+  describeAnswers,
   type WaiverRequestDetails, type WaiverSubmission,
 } from '@/lib/waivers'
 
@@ -40,7 +40,7 @@ export default function WaiverPrintDocument({
   operatorName: string | null
 }) {
   const snap = submission.template_snapshot
-  const answers = Object.entries(submission.answers).filter(([, v]) => v)
+  const answers = describeAnswers(snap?.fields, submission.answers).filter(r => r.value)
 
   return (
     <article className="waiver-print-root font-sans text-black bg-white">
@@ -76,12 +76,12 @@ export default function WaiverPrintDocument({
           <h2 className={`${eyebrow} mb-2`}>Participant details</h2>
           <table className="w-full border-collapse text-[11px]">
             <tbody>
-              {answers.map(([k, v]) => (
-                <tr key={k} className="border-t border-black/20 last:border-b">
+              {answers.map(row => (
+                <tr key={row.key} className="border-t border-black/20 last:border-b">
                   <th className="text-left font-normal text-black/60 py-1.5 pr-4 w-1/3 align-top">
-                    {WAIVER_FIELD_LABELS.find(f => f.key === k)?.label ?? k}
+                    {row.label}
                   </th>
-                  <td className="py-1.5 align-top whitespace-pre-wrap">{v}</td>
+                  <td className="py-1.5 align-top whitespace-pre-wrap">{row.value}</td>
                 </tr>
               ))}
             </tbody>
