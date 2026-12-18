@@ -166,8 +166,16 @@ export async function updateDepartureSeats(id: string, bookedSeats: number): Pro
 // reserving at checkout takes a TTL'd hold instead, through
 // lib/inventory-holds.ts, and vd_book_seats now refuses anyone who is not the
 // departure's owner, an ops employee managing them, or staff.
-export async function bookDepartureSeats(id: string, seats: number): Promise<void> {
-  const { error } = await supabase.rpc('vd_book_seats', { p_departure_id: id, p_seats: seats })
+//
+// overrideCapacity lets the operator put a guest on past maxSeats (a full
+// departure). The server still checks they manage this departure and audits
+// the take as 'departure.seats_overbooked' (20261218 migration).
+export async function bookDepartureSeats(
+  id: string, seats: number, opts: { overrideCapacity?: boolean } = {},
+): Promise<void> {
+  const { error } = await supabase.rpc('vd_book_seats', {
+    p_departure_id: id, p_seats: seats, p_override_capacity: !!opts.overrideCapacity,
+  })
   if (error) throw new Error(error.message || 'Could not reserve seats')
 }
 

@@ -20,6 +20,8 @@ export type DepartureGuest = {
   notes: string | null
   /** Which DeparturePackage (lib/departures.ts) this guest paid for, if the departure has more than one rate. */
   packageId: string | null
+  /** Added past the departure's capacity with the operator override. */
+  overCapacity: boolean
   createdAt: string
 }
 
@@ -33,6 +35,7 @@ type GuestRow = {
   seats: number
   notes: string | null
   package_id: string | null
+  over_capacity?: boolean | null
   created_at: string
 }
 
@@ -47,6 +50,7 @@ function rowToGuest(row: GuestRow): DepartureGuest {
     seats: row.seats,
     notes: row.notes,
     packageId: row.package_id,
+    overCapacity: !!row.over_capacity,
     createdAt: row.created_at,
   }
 }
@@ -83,6 +87,11 @@ export async function addManualGuest(input: {
   notes?: string
   /** DeparturePackage id (lib/departures.ts) this guest paid for, if the departure has more than one rate. */
   packageId?: string
+  /**
+   * Add the guest even if the departure doesn't have the seats — the
+   * operator's deliberate overbooking. Without it a full departure refuses.
+   */
+  overrideCapacity?: boolean
 }): Promise<DepartureGuest> {
   const supplierId = await getEffectiveSupplierId()
   if (!supplierId) throw new Error('You need to be signed in to add a guest.')
@@ -90,9 +99,10 @@ export async function addManualGuest(input: {
   if (!name) throw new Error('Guest name is required.')
   const seats = Math.max(1, Math.floor(input.seats ?? 1))
 
-  // Reserve the seats first — if the departure doesn't have room, this
-  // throws and no guest row is written.
-  await bookDepartureSeats(input.departureId, seats)
+  // Reserve the seats first — if the departure doesn't have room (and the
+  // operator didn't override capacity), this throws and no guest row is
+  // written.
+  await bookDepartureSeats(input.departureId, seats, { overrideCapacity: input.overrideCapacity })
 
   const { data, error } = await supabase
     .from('vd_departure_guests')
@@ -105,6 +115,7 @@ export async function addManualGuest(input: {
       seats,
       notes: input.notes?.trim() || null,
       package_id: input.packageId || null,
+      ...(input.overrideCapacity ? { over_capacity: true } : {}),
     })
     .select()
     .maybeSingle()
