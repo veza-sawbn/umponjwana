@@ -1,10 +1,10 @@
 import { supabase } from './auth'
 import { getEffectiveSupplierId } from './effective-supplier'
-import {
-  customAnswerKey, displayAnswer, profileDetailLabel, type WaiverCustomField,
-} from './waiver-custom-fields'
+import type { WaiverCustomField } from './waiver-custom-fields'
 
 export type { WaiverCustomField } from './waiver-custom-fields'
+// Kept in the Supabase-free module so tests and pure helpers can use them.
+export { WAIVER_FIELD_LABELS, describeAnswers } from './waiver-custom-fields'
 
 /**
  * Digital waivers for Activity and Guided Tours suppliers.
@@ -140,46 +140,6 @@ export type OpenWaiver =
     }
   | { ok: false; reason: 'not_found' | 'expired' | 'already_signed' | 'void' | 'closed' | 'full' }
 
-export const WAIVER_FIELD_LABELS: { key: BuiltinWaiverField; label: string; hint: string }[] = [
-  { key: 'dateOfBirth',      label: 'Date of birth',     hint: 'Also determines whether a guardian must countersign.' },
-  { key: 'phone',            label: 'Phone number',      hint: 'Reachable on the day of the activity.' },
-  { key: 'emergencyContact', label: 'Emergency contact', hint: 'Name and number of someone not on the trip.' },
-  { key: 'medical',          label: 'Medical conditions', hint: 'Allergies, medication, conditions a guide should know.' },
-  { key: 'address',          label: 'Home address',      hint: 'Occasionally required by insurers.' },
-]
-
-/**
- * A submission's answers as labelled rows, for the record panel and the
- * printout: built-in fields first, then the form's custom questions in the
- * order the operator set, then anything else on file under its raw key.
- * Labels come from the snapshot taken at signing, so renaming a question
- * later never relabels an old record.
- */
-export function describeAnswers(
-  fields: WaiverFields | undefined,
-  answers: Record<string, string>,
-): { key: string; label: string; value: string; profileLabel: string | null }[] {
-  const rows: { key: string; label: string; value: string; profileLabel: string | null }[] = []
-  const seen = new Set<string>()
-  for (const f of WAIVER_FIELD_LABELS) {
-    if (!(f.key in answers)) continue
-    seen.add(f.key)
-    rows.push({ key: f.key, label: f.label, value: answers[f.key] ?? '', profileLabel: null })
-  }
-  for (const f of fields?.custom ?? []) {
-    const key = customAnswerKey(f.id)
-    if (!(key in answers)) continue
-    seen.add(key)
-    rows.push({
-      key, label: f.label, value: displayAnswer(f, answers[key] ?? ''),
-      profileLabel: profileDetailLabel(f.profileKey),
-    })
-  }
-  for (const [key, value] of Object.entries(answers)) {
-    if (!seen.has(key)) rows.push({ key, label: key, value, profileLabel: null })
-  }
-  return rows
-}
 
 export function newClauseId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto

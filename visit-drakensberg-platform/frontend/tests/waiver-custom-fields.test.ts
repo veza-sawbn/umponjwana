@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   cleanCustomFields, customAnswerKey, joinChoices, splitChoices, validateCustomAnswers,
-  type WaiverCustomField,
+  describeAnswers, type WaiverCustomField,
 } from '@/lib/waiver-custom-fields'
-import { describeAnswers } from '@/lib/waivers'
 
 const f = (o: Partial<WaiverCustomField>): WaiverCustomField => ({
   id: 'q1', label: 'Question', type: 'text', required: false, placement: 'details', profileKey: null, ...o,
