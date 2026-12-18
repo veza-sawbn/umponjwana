@@ -332,7 +332,7 @@ export async function POST(req: Request) {
       }
     }
 
-    // Fire-and-forget the same receipt email + in-app notification a manual
+    // Send the same receipt email + in-app notification a manual
     // payment gets, authenticating as a trusted internal caller since there's
     // no customer session here.
     // In-process, with the admin client this handler already holds (audit
@@ -346,31 +346,38 @@ export async function POST(req: Request) {
     //
     // There is now no request, no token in flight and no origin to get wrong.
     // Same move lib/notify-server.ts already made, for the same reason.
-    // Still fire-and-forget: a receipt that cannot be delivered must not fail
-    // the payment it is announcing.
-    sendOrderReceipt(admin, {
-      orderId: link.order_id,
-      paymentId: paymentId as string,
-      origin: getSiteOrigin(req),
-    }).then(result => {
-      if (result.error && result.error !== 'SMTP not configured') {
-        console.error('[ikhokha webhook] receipt email failed:', result.error)
-      }
-    }).catch(err => console.error('[ikhokha webhook] receipt email threw:', err))
-
-    // Tell the office inbox (info@visitdrakensberg.com by default — see
-    // lib/payment-alerts.ts). The paid-after-expiry case above already sent
-    // its own, more urgent alert. Fire-and-forget like the receipt.
-    if (!paidAfterExpiry) {
-      void sendPaymentAlert(admin, {
-        kind: 'paid',
+    // AWAITED, not fire-and-forget. On Vercel a serverless function is frozen
+    // the moment it returns its response, so an un-awaited promise is simply
+    // cut off mid-SMTP-handshake: in production neither the customer's
+    // receipt nor the office alert was ever delivered. allSettled (and both
+    // helpers never throwing) keeps a mail failure from reaching the catch
+    // below, which would roll a confirmed payment back to pending.
+    //
+    // The office alert goes to info@visitdrakensberg.com by default — see
+    // lib/payment-alerts.ts. The paid-after-expiry case above already sent
+    // its own, more urgent alert.
+    const [receiptOutcome] = await Promise.allSettled([
+      sendOrderReceipt(admin, {
         orderId: link.order_id,
-        amount: link.amount,
-        currency: link.currency,
-        reference: `ikhokha:${paylinkID}`,
-        tip,
+        paymentId: paymentId as string,
         origin: getSiteOrigin(req),
-      })
+      }),
+      paidAfterExpiry
+        ? Promise.resolve()
+        : sendPaymentAlert(admin, {
+            kind: 'paid',
+            orderId: link.order_id,
+            amount: link.amount,
+            currency: link.currency,
+            reference: `ikhokha:${paylinkID}`,
+            tip,
+            origin: getSiteOrigin(req),
+          }),
+    ])
+    if (receiptOutcome.status === 'rejected') {
+      console.error('[ikhokha webhook] receipt email threw:', receiptOutcome.reason)
+    } else if (receiptOutcome.value.error && receiptOutcome.value.error !== 'SMTP not configured') {
+      console.error('[ikhokha webhook] receipt email failed:', receiptOutcome.value.error)
     }
   } catch (e) {
     // THE alert this application most needed and did not have: iKhokha has
