@@ -141,6 +141,29 @@ export async function addManualGuest(input: {
   return rowToGuest(data as GuestRow)
 }
 
+/** Moves a hand-added guest to another of the departure's rates (or none). */
+export async function changeGuestRate(guestId: string, packageId: string | null): Promise<void> {
+  const { error } = await supabase
+    .from('vd_departure_guests')
+    .update({ package_id: packageId })
+    .eq('id', guestId)
+  if (error) throw new Error(error.message || 'Could not change the rate.')
+}
+
+/**
+ * Moves an online booking to another of the departure's rates. Rate only: the
+ * price, invoice and payments stay as booked (20261218 migration), so any
+ * difference is settled with the guest directly.
+ */
+export async function changeBookingRate(
+  bookingId: string, departureId: string, pkg: { id: string; name: string },
+): Promise<void> {
+  const { error } = await supabase.rpc('vd_change_departure_booking_rate', {
+    p_booking_id: bookingId, p_departure_id: departureId, p_package_id: pkg.id, p_rate_name: pkg.name,
+  })
+  if (error) throw new Error(error.message || 'Could not change the rate.')
+}
+
 /** Removes a manually-added guest and releases their seats back to the departure. */
 export async function removeManualGuest(guest: DepartureGuest): Promise<void> {
   const { error } = await supabase.from('vd_departure_guests').delete().eq('id', guest.id)
@@ -167,6 +190,8 @@ export type DepartureBooking = {
   paymentOpen: boolean
   /** When an unpaid booking gives its seats back, if nobody pays. */
   releasesAt: string | null
+  /** The release time is a payment deadline someone set (holdDepartureBooking), not the automatic one. */
+  heldByOperator: boolean
 }
 
 /** Checkout bookings holding seats on one departure, oldest first. */
@@ -190,7 +215,30 @@ export async function getBookingsForDeparture(departureId: string): Promise<Depa
     bookedAt: r.booked_at,
     paymentOpen: !!r.payment_open,
     releasesAt: r.releases_at ?? null,
+    heldByOperator: !!r.held_by_operator,
   }))
+}
+
+/** How long an operator can hold an unpaid booking's seats, in hours. */
+export const PAYMENT_HOLD_OPTIONS = [
+  { hours: 24, label: '24 hours' },
+  { hours: 72, label: '3 days' },
+  { hours: 168, label: '7 days' },
+] as const
+
+/**
+ * Keeps an unpaid checkout booking's seats on this departure until the guest
+ * pays, instead of releasing them 30 minutes after checkout. The server caps
+ * the deadline at 7 days and at the start of the departure day, notifies the
+ * guest, and returns the deadline it actually set (ISO string).
+ */
+export async function holdDepartureBooking(bookingId: string, departureId: string, hours: number): Promise<string> {
+  const until = new Date(Date.now() + hours * 3600_000).toISOString()
+  const { data, error } = await supabase.rpc('vd_hold_departure_booking', {
+    p_booking_id: bookingId, p_departure_id: departureId, p_until: until,
+  })
+  if (error) throw new Error(error.message || 'Could not hold these seats.')
+  return data as string
 }
 
 /**

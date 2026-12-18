@@ -172,7 +172,18 @@ function SuccessInner() {
                 {paymentResult === 'failed' ? "Payment didn't go through" : paymentResult === 'cancelled' ? 'Payment cancelled' : 'Complete your payment'}
               </h1>
               <p className="font-sans text-sm text-gray-500 leading-relaxed mb-6">
-                {booking.holdExpiresAt ? (
+                {booking.holdExpiresAt && !booking.stay ? (
+                  lapsed ? (
+                    <>The time the operator held your seat for has passed, so it may have been released. You can
+                    still try to pay, and if the seat has since gone we&apos;ll refund you in full.</>
+                  ) : (
+                    <>
+                      <span className="text-[#2d6a4f]">The operator is holding your seat</span> until{' '}
+                      <span className="font-medium">{holdDeadlineLabel(booking.holdExpiresAt)}</span>. Pay before
+                      then to confirm the booking.
+                    </>
+                  )
+                ) : booking.holdExpiresAt ? (
                   lapsed ? (
                     <>The property confirmed your dates, but the payment window has passed and your room is no
                     longer held. You can still try to pay, and if the room has since gone we&apos;ll refund you in full.</>
