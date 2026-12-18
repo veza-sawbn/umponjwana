@@ -16,8 +16,8 @@ import {
   Eye, ShoppingBag, ShieldCheck, ShieldOff, Loader2,
 } from 'lucide-react'
 import {
-  getCustomerById, getCustomerSegmentNames, getCustomerTimeline,
-  type CustomerProfile, type CustomerTimelineEntry,
+  getCustomerById, getCustomerSegmentNames, getCustomerTimeline, getTravellerDetails,
+  type CustomerProfile, type CustomerTimelineEntry, type TravellerDetail,
 } from '@/lib/customers-admin'
 import { formatMoney } from '@/lib/allocation'
 
@@ -75,6 +75,7 @@ export default function CustomerDetailPage() {
   const [customer, setCustomer] = useState<CustomerProfile | null>(null)
   const [segmentNames, setSegmentNames] = useState<string[]>([])
   const [timeline, setTimeline] = useState<CustomerTimelineEntry[]>([])
+  const [details, setDetails] = useState<TravellerDetail[]>([])
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
 
@@ -86,6 +87,7 @@ export default function CustomerDetailPage() {
       .then(([c, segs, tl]) => {
         if (!c) { setNotFound(true); return }
         setCustomer(c); setSegmentNames(segs); setTimeline(tl)
+        getTravellerDetails(c.id, c.email).then(setDetails)
       })
       .finally(() => setLoading(false))
   }, [params?.id])
@@ -157,6 +159,21 @@ export default function CustomerDetailPage() {
           <TagList label="Interests" items={customer.interests} />
           <TagList label="Favourite Destinations" items={customer.favouriteDestinations} />
           <TagList label="Favourite Activities" items={customer.favouriteActivities} />
+
+          {details.length > 0 && (
+            <div className="pt-4 border-t border-gray-100">
+              <p className="font-sans text-[10px] tracking-[0.1em] uppercase text-gray-400 mb-2">Traveller Details</p>
+              <dl className="space-y-2">
+                {details.map(d => (
+                  <div key={d.key}>
+                    <dt className="font-sans text-xs text-gray-400">{d.label}</dt>
+                    <dd className="font-sans text-sm text-gray-700 whitespace-pre-wrap break-words">{d.value}</dd>
+                    <dd className="font-sans text-[10px] text-gray-300">From a waiver · {fmtDate(d.updatedAt)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
         </div>
 
         {/* Timeline */}

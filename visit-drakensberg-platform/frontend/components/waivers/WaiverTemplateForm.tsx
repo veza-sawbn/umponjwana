@@ -17,6 +17,8 @@ import {
   saveWaiverTemplate, newClauseId, WAIVER_FIELD_LABELS,
   type WaiverTemplate, type WaiverClause, type WaiverFields,
 } from '@/lib/waivers'
+import { cleanCustomFields, type WaiverCustomField } from '@/lib/waiver-custom-fields'
+import WaiverCustomFieldsEditor from './WaiverCustomFieldsEditor'
 
 const inp = 'w-full font-sans text-sm border border-black/10 rounded-lg px-3 py-2 outline-none focus:border-[#C9A96E]/50 bg-white'
 
@@ -36,6 +38,7 @@ export default function WaiverTemplateForm({ existing }: { existing?: WaiverTemp
   const [fields, setFields] = useState<WaiverFields>(
     existing?.fields ?? { dateOfBirth: true, phone: true, emergencyContact: true, medical: true },
   )
+  const [customFields, setCustomFields] = useState<WaiverCustomField[]>(existing?.fields?.custom ?? [])
   const [minorAge, setMinorAge] = useState(existing?.minor_age ?? 18)
   const [isActive, setIsActive] = useState(existing?.is_active ?? true)
   const [saving, setSaving] = useState(false)
@@ -50,12 +53,14 @@ export default function WaiverTemplateForm({ existing }: { existing?: WaiverTemp
       .map(c => ({ ...c, text: c.text.trim() }))
       .filter(c => c.text)
     if (cleaned.length === 0) { toast.error('Add at least one clause.'); return }
+    const custom = cleanCustomFields(customFields)
+    if (custom.error) { toast.error(custom.error); return }
 
     setSaving(true)
     try {
       await saveWaiverTemplate({
         id: existing?.id,
-        title, intro, clauses: cleaned, fields, minorAge, isActive,
+        title, intro, clauses: cleaned, fields: { ...fields, custom: custom.fields }, minorAge, isActive,
       })
       toast.success(existing ? 'Waiver form updated.' : 'Waiver form created.')
       router.push('/supplier/waivers')
@@ -176,6 +181,8 @@ export default function WaiverTemplateForm({ existing }: { existing?: WaiverTemp
             ))}
           </div>
         </div>
+
+        <WaiverCustomFieldsEditor fields={customFields} onChange={setCustomFields} />
 
         <div className="grid grid-cols-2 gap-4">
           <div>

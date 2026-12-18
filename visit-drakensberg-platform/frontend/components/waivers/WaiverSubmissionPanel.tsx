@@ -16,7 +16,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, FileSignature, Printer } from 'lucide-react'
 import {
-  getWaiverSubmission, getWaiverOperatorName, WAIVER_FIELD_LABELS,
+  getWaiverSubmission, getWaiverOperatorName, describeAnswers,
   type WaiverRequestDetails, type WaiverSubmission,
 } from '@/lib/waivers'
 import WaiverPrintDocument from './WaiverPrintDocument'
@@ -108,19 +108,19 @@ export default function WaiverSubmissionPanel({
                   Participant details
                 </h3>
                 <div className="border border-black/8 rounded-lg divide-y divide-black/5">
-                  {Object.entries(submission.answers).map(([k, v]) => {
-                    const known = WAIVER_FIELD_LABELS.find(f => f.key === k)
-                    return (
-                      <div key={k} className="flex items-start justify-between gap-4 px-4 py-2.5">
-                        <span className="font-sans text-xs text-black/40 shrink-0">
-                          {known?.label ?? k}
-                        </span>
-                        <span className="font-sans text-sm text-black/75 text-right break-words">
-                          {v || '—'}
-                        </span>
-                      </div>
-                    )
-                  })}
+                  {describeAnswers(snap?.fields, submission.answers).map(row => (
+                    <div key={row.key} className="flex items-start justify-between gap-4 px-4 py-2.5">
+                      <span className="font-sans text-xs text-black/40 shrink-0 max-w-[45%]">
+                        {row.label}
+                        {row.profileLabel && (
+                          <span className="block text-[10px] text-[#2d6a4f]/70">Saved to profile · {row.profileLabel}</span>
+                        )}
+                      </span>
+                      <span className="font-sans text-sm text-black/75 text-right break-words whitespace-pre-wrap">
+                        {row.value || '—'}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </section>
             )}

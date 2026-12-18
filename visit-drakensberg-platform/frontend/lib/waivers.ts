@@ -1,5 +1,10 @@
 import { supabase } from './auth'
 import { getEffectiveSupplierId } from './effective-supplier'
+import type { WaiverCustomField } from './waiver-custom-fields'
+
+export type { WaiverCustomField } from './waiver-custom-fields'
+// Kept in the Supabase-free module so tests and pure helpers can use them.
+export { WAIVER_FIELD_LABELS, describeAnswers } from './waiver-custom-fields'
 
 /**
  * Digital waivers for Activity and Guided Tours suppliers.
@@ -34,7 +39,11 @@ export type WaiverFields = {
   emergencyContact?: boolean
   medical?: boolean
   address?: boolean
+  /** Operator-defined questions — see lib/waiver-custom-fields.ts. */
+  custom?: WaiverCustomField[]
 }
+
+export type BuiltinWaiverField = Exclude<keyof WaiverFields, 'custom'>
 
 export type WaiverTemplate = {
   id: string
@@ -131,13 +140,6 @@ export type OpenWaiver =
     }
   | { ok: false; reason: 'not_found' | 'expired' | 'already_signed' | 'void' | 'closed' | 'full' }
 
-export const WAIVER_FIELD_LABELS: { key: keyof WaiverFields; label: string; hint: string }[] = [
-  { key: 'dateOfBirth',      label: 'Date of birth',     hint: 'Also determines whether a guardian must countersign.' },
-  { key: 'phone',            label: 'Phone number',      hint: 'Reachable on the day of the activity.' },
-  { key: 'emergencyContact', label: 'Emergency contact', hint: 'Name and number of someone not on the trip.' },
-  { key: 'medical',          label: 'Medical conditions', hint: 'Allergies, medication, conditions a guide should know.' },
-  { key: 'address',          label: 'Home address',      hint: 'Occasionally required by insurers.' },
-]
 
 export function newClauseId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
