@@ -68,6 +68,37 @@ function OrderDetail({ order, onChanged }: { order: MasterOrder; onChanged: () =
   const [lines, setLines] = useState<OrderLine[]>([])
   const [invoice, setInvoice] = useState<Invoice | null>(null)
   const [payments, setPayments] = useState<OrderPayment[]>([])
+  const [resending, setResending] = useState<string | null>(null)
+
+  // Receipt to the customer, alert to the office inbox, and the booking
+  // notice to ops staff running the supplier — see
+  // app/api/admin/payments/resend-notifications.
+  async function resendPaymentEmails(paymentId: string) {
+    setResending(paymentId)
+    try {
+      const res = await fetch('/api/admin/payments/resend-notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentId }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast.error(data.error || 'Could not resend')
+        return
+      }
+      const parts = [
+        data.receipt?.sent ? 'receipt sent' : `receipt not sent (${data.receipt?.error ?? 'unknown'})`,
+        data.officeAlert?.sent ? 'office alert sent' : `office alert not sent (${data.officeAlert?.error ?? 'unknown'})`,
+        `${data.managersNotified ?? 0} ops manager(s) notified`,
+      ]
+      const ok = data.receipt?.sent && data.officeAlert?.sent
+      ;(ok ? toast.success : toast.error)(parts.join(' · '), { duration: 8000 })
+    } catch {
+      toast.error('Could not resend')
+    } finally {
+      setResending(null)
+    }
+  }
   const [notes, setNotes] = useState<OrderNote[]>([])
   const [ledger, setLedger] = useState<LedgerEntry[]>([])
   const [tab, setTab] = useState<'lines' | 'payments' | 'invoice' | 'ledger' | 'notes'>('lines')
@@ -263,7 +294,7 @@ function OrderDetail({ order, onChanged }: { order: MasterOrder; onChanged: () =
           <div className="bg-white border border-gray-200 overflow-x-auto">
             <table className="w-full min-w-[700px]">
               <thead><tr className="border-b border-gray-100">
-                {['Date', 'Type', 'Method', 'Direction', 'Amount', 'Reference', 'Status'].map(h =>
+                {['Date', 'Type', 'Method', 'Direction', 'Amount', 'Reference', 'Status', ''].map(h =>
                   <th key={h} className="text-left px-4 py-2.5 font-sans text-[10px] tracking-[0.1em] uppercase text-gray-400">{h}</th>)}
               </tr></thead>
               <tbody className="divide-y divide-gray-100">
@@ -276,9 +307,17 @@ function OrderDetail({ order, onChanged }: { order: MasterOrder; onChanged: () =
                     <td className="px-4 py-3 font-sans text-sm">{p.direction === 'out' ? '−' : ''}{formatMoney(Number(p.amount), p.currency)}</td>
                     <td className="px-4 py-3 font-mono text-xs text-gray-400">{p.reference || '—'}</td>
                     <td className="px-4 py-3"><Badge v={p.status} /></td>
+                    <td className="px-4 py-3 text-right">
+                      {p.direction === 'in' && (
+                        <button onClick={() => resendPaymentEmails(p.id)} disabled={resending === p.id}
+                          className="font-sans text-[11px] text-[#2d6a4f] hover:underline whitespace-nowrap disabled:opacity-50">
+                          {resending === p.id ? 'Sending…' : 'Resend emails'}
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
-                {payments.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center font-sans text-sm text-gray-400">No payments recorded.</td></tr>}
+                {payments.length === 0 && <tr><td colSpan={8} className="px-4 py-8 text-center font-sans text-sm text-gray-400">No payments recorded.</td></tr>}
               </tbody>
             </table>
           </div>

@@ -150,7 +150,7 @@ export async function notifyServer(n: ServerNotification, origin: string): Promi
  * that covers bookings or customers. Mirrors vd_notify (20261008_notify_rpc.sql).
  * Never throws: an empty list just means the supplier alone is told.
  */
-async function supplierManagerIds(supplierId: string): Promise<string[]> {
+export async function supplierManagerIds(supplierId: string): Promise<string[]> {
   try {
     const today = new Date().toISOString().slice(0, 10)
     const { data, error } = await supabaseAdmin()
