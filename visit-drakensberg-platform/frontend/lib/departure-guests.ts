@@ -141,6 +141,29 @@ export async function addManualGuest(input: {
   return rowToGuest(data as GuestRow)
 }
 
+/** Moves a hand-added guest to another of the departure's rates (or none). */
+export async function changeGuestRate(guestId: string, packageId: string | null): Promise<void> {
+  const { error } = await supabase
+    .from('vd_departure_guests')
+    .update({ package_id: packageId })
+    .eq('id', guestId)
+  if (error) throw new Error(error.message || 'Could not change the rate.')
+}
+
+/**
+ * Moves an online booking to another of the departure's rates. Rate only: the
+ * price, invoice and payments stay as booked (20261218 migration), so any
+ * difference is settled with the guest directly.
+ */
+export async function changeBookingRate(
+  bookingId: string, departureId: string, pkg: { id: string; name: string },
+): Promise<void> {
+  const { error } = await supabase.rpc('vd_change_departure_booking_rate', {
+    p_booking_id: bookingId, p_departure_id: departureId, p_package_id: pkg.id, p_rate_name: pkg.name,
+  })
+  if (error) throw new Error(error.message || 'Could not change the rate.')
+}
+
 /** Removes a manually-added guest and releases their seats back to the departure. */
 export async function removeManualGuest(guest: DepartureGuest): Promise<void> {
   const { error } = await supabase.from('vd_departure_guests').delete().eq('id', guest.id)

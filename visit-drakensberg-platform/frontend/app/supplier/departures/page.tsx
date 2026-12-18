@@ -24,7 +24,7 @@ import { getContacts, type Contact } from '@/lib/contacts'
 import ContactPicker from '@/components/admin/contacts/ContactPicker'
 import {
   getGuestsForDeparture, addManualGuest, removeManualGuest, getBookingsForDeparture, duplicatedBooking,
-  holdDepartureBooking, PAYMENT_HOLD_OPTIONS,
+  holdDepartureBooking, PAYMENT_HOLD_OPTIONS, changeGuestRate, changeBookingRate,
   type DepartureGuest, type DepartureBooking,
 } from '@/lib/departure-guests'
 
@@ -319,6 +319,9 @@ function GuestsModal({
   // The unpaid booking whose "Hold seat" choices are open, and the one saving.
   const [holdPickerId, setHoldPickerId] = useState<string | null>(null)
   const [holdingId, setHoldingId] = useState<string | null>(null)
+  // The row whose rate is being changed: 'g:<guest id>' or 'b:<booking id>'.
+  const [rateEditKey, setRateEditKey] = useState<string | null>(null)
+  const [savingRate, setSavingRate] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   // Visit Drakensberg staff (admin, finance, operations) can pick the guest
@@ -430,6 +433,41 @@ function GuestsModal({
     }
   }
 
+  async function handleGuestRate(g: DepartureGuest, packageId: string) {
+    setSavingRate(true)
+    setError('')
+    setNotice('')
+    try {
+      await changeGuestRate(g.id, packageId || null)
+      setGuests(gs => gs.map(x => x.id === g.id ? { ...x, packageId: packageId || null } : x))
+      setRateEditKey(null)
+      const pkg = livePackages.find(p => p.id === packageId)
+      setNotice(`${g.name} is now on ${pkg ? pkg.name : 'no specific rate'}.`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not change the rate.')
+    } finally {
+      setSavingRate(false)
+    }
+  }
+
+  async function handleBookingRate(b: DepartureBooking, packageId: string) {
+    const pkg = livePackages.find(p => p.id === packageId)
+    if (!pkg) return
+    setSavingRate(true)
+    setError('')
+    setNotice('')
+    try {
+      await changeBookingRate(b.bookingId, dep.id, pkg)
+      setBookings(bs => bs.map(x => x.bookingId === b.bookingId ? { ...x, packageId: pkg.id, rateTitle: null } : x))
+      setRateEditKey(null)
+      setNotice(`${b.customerName} is now on ${pkg.name}. The price they ${b.status === 'confirmed' ? 'paid' : 'owe'} is unchanged, so settle any difference with them directly.`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not change the rate.')
+    } finally {
+      setSavingRate(false)
+    }
+  }
+
   async function handleResend(guest: DepartureGuest) {
     setSendingId(guest.id)
     setNotice('')
@@ -490,6 +528,26 @@ function GuestsModal({
                     </span>
                   </div>
                   <p className="font-sans text-xs text-black/40 truncate">{[b.customerEmail, b.reference].filter(Boolean).join(' · ')}</p>
+                  {livePackages.length > 1 && (
+                    rateEditKey === `b:${b.bookingId}` ? (
+                      <div className="mt-2 space-y-1">
+                        <select autoFocus disabled={savingRate} defaultValue={pkg?.id ?? ''}
+                          onChange={e => e.target.value && handleBookingRate(b, e.target.value)} className={inp}>
+                          <option value="" disabled>Choose a rate</option>
+                          {livePackages.map(p => <option key={p.id} value={p.id}>{p.name} — {formatMoney(p.pricePerPerson)}</option>)}
+                        </select>
+                        <p className="font-sans text-[11px] text-black/40">
+                          Changes the rate and itinerary only. The price on the booking stays as booked.{' '}
+                          <button onClick={() => setRateEditKey(null)} className="text-black/50 underline">Cancel</button>
+                        </p>
+                      </div>
+                    ) : (
+                      <button onClick={() => setRateEditKey(`b:${b.bookingId}`)}
+                        className="mt-1 font-sans text-[11px] text-black/45 hover:text-[#8B6914] underline-offset-2 hover:underline">
+                        Change rate
+                      </button>
+                    )
+                  )}
                   {b.status === 'pending' && (
                     <p className="font-sans text-[11px] text-amber-700 mt-0.5">
                       {b.heldByOperator
@@ -550,6 +608,23 @@ function GuestsModal({
                     <p className="font-sans text-xs text-black/40 truncate">{[g.email, g.phone].filter(Boolean).join(' · ')}</p>
                   )}
                   {g.notes && <p className="font-sans text-xs text-black/35 truncate">{g.notes}</p>}
+                  {livePackages.length > 0 && (
+                    rateEditKey === `g:${g.id}` ? (
+                      <div className="mt-2 flex items-center gap-2">
+                        <select autoFocus disabled={savingRate} defaultValue={g.packageId ?? ''}
+                          onChange={e => handleGuestRate(g, e.target.value)} className={inp}>
+                          <option value="">No specific rate</option>
+                          {livePackages.map(p => <option key={p.id} value={p.id}>{p.name} — {formatMoney(p.pricePerPerson)}</option>)}
+                        </select>
+                        <button onClick={() => setRateEditKey(null)} className="font-sans text-[11px] text-black/40 hover:text-black/60">Cancel</button>
+                      </div>
+                    ) : (
+                      <button onClick={() => setRateEditKey(`g:${g.id}`)}
+                        className="mt-0.5 font-sans text-[11px] text-black/45 hover:text-[#8B6914] underline-offset-2 hover:underline">
+                        Change rate
+                      </button>
+                    )
+                  )}
                   {dup && (
                     <p className="font-sans text-[11px] text-amber-700 mt-0.5">
                       Also booked online as {dup.reference}, so this entry takes a second seat. Remove it if it&apos;s the same guest.
