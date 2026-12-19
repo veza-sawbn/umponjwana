@@ -31,6 +31,8 @@ function invoiceHtml(o: {
   amountPaid: number
   balance: number
   issuedAt: string
+  /** Set when the invoice was changed after payment; the email then says it is amended. */
+  amendedAt?: string | null
   invoiceUrl: string
   origin: string
   /** Deposit / split terms, when the invoice has them. */
@@ -43,11 +45,16 @@ function invoiceHtml(o: {
   // Only worth calling out while the next instalment is less than everything owed.
   const terms = !settled && o.terms && o.terms.amount < o.balance ? o.terms : null
   const dueBy = terms?.dueDate ? ` by ${esc(fmtDate(terms.dueDate))}` : ' now'
+  const amended = !!o.amendedAt
+  // An amended invoice says so first, so the customer knows it replaces the one they had.
+  const opener = amended
+    ? `Your invoice <strong>${esc(o.invoiceNumber)}</strong>${trip} has been amended and replaces the version we sent before.`
+    : `Here is invoice <strong>${esc(o.invoiceNumber)}</strong>${trip}.`
 
   return emailShell({
     origin: o.origin,
     eyebrow: `Invoice ${o.invoiceNumber}`,
-    heading: 'Your invoice',
+    heading: amended ? 'Your amended invoice' : 'Your invoice',
     preheader: settled
       ? `Invoice ${o.invoiceNumber} is fully paid, with no payment due.`
       : terms
@@ -57,10 +64,10 @@ function invoiceHtml(o: {
       <p style="margin:0 0 4px;">Dear ${esc(o.customerName || 'traveller')},</p>
       <p style="margin:0 0 20px;">
         ${settled
-          ? `Here is invoice <strong>${esc(o.invoiceNumber)}</strong>${trip}. It is fully paid, so no further payment is due.`
+          ? `${opener} It is fully paid, so no further payment is due.`
           : terms
-            ? `Here is invoice <strong>${esc(o.invoiceNumber)}</strong>${trip}. It is payable in parts (${esc(terms.summary.toLowerCase())}): the <strong>${esc(terms.label.toLowerCase())}</strong> of <strong>${esc(money(terms.amount, o.currency))}</strong> is due${dueBy}.`
-            : `Here is invoice <strong>${esc(o.invoiceNumber)}</strong>${trip}, with <strong>${esc(money(o.balance, o.currency))}</strong> still outstanding.`}
+            ? `${opener} It is payable in parts (${esc(terms.summary.toLowerCase())}): the <strong>${esc(terms.label.toLowerCase())}</strong> of <strong>${esc(money(terms.amount, o.currency))}</strong> is due${dueBy}.`
+            : `${opener} <strong>${esc(money(o.balance, o.currency))}</strong> is still outstanding.`}
       </p>
       ${detailTable([
         ...(o.billingRows ?? []),
@@ -68,6 +75,7 @@ function invoiceHtml(o: {
         ['Order', o.orderNumber],
         ['Trip', o.tripName || '—'],
         ['Issued', fmtDate(o.issuedAt)],
+        ...(amended ? [['Amended', fmtDate(o.amendedAt!)] as [string, string]] : []),
         ['Invoice total', money(o.total, o.currency)],
         ['Paid to date', money(o.amountPaid, o.currency)],
         ...(terms ? [[`${terms.label} due${terms.dueDate ? ` ${fmtDate(terms.dueDate)}` : ''}`, money(terms.amount, o.currency)] as [string, string]] : []),
@@ -128,7 +136,7 @@ export async function POST(req: Request) {
 
   const { sent, error } = await sendMail({
     to: email,
-    subject: `Invoice ${invoice.invoice_number} from Visit Drakensberg`,
+    subject: `${invoice.overridden_at && invoice.status !== 'void' ? 'Amended invoice' : 'Invoice'} ${invoice.invoice_number} from Visit Drakensberg`,
     html: invoiceHtml({
       customerName: order.customer_name,
       invoiceNumber: invoice.invoice_number,
@@ -139,6 +147,7 @@ export async function POST(req: Request) {
       amountPaid: Number(invoice.amount_paid),
       balance: Number(invoice.balance),
       issuedAt: invoice.issued_at,
+      amendedAt: invoice.status !== 'void' ? invoice.overridden_at ?? null : null,
       invoiceUrl,
       origin,
       terms,

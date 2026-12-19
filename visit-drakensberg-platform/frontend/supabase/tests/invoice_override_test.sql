@@ -102,6 +102,10 @@ begin
   perform vdtest.eq(v_i.balance, 1645::numeric, 'balance is the new total less the deposit');
   perform vdtest.eq(v_i.status, 'partial', 'still part-paid');
   perform vdtest.ok(v_i.overridden_at is not null, 'the invoice records when it was overridden');
+  perform vdtest.ok((vd_invoice_public(v_invoice)->'invoice'->>'overridden_at') is not null,
+    'the customer''s link carries the amended date (20261220_invoice_public_amended.sql)');
+  perform vdtest.ok(not (vd_invoice_public(v_invoice)->'invoice' ? 'override_reason'),
+    'but never the reason');
   perform vdtest.eq(jsonb_array_length(v_i.lines), 2, 'the customer document lists the two lines');
   perform vdtest.eq(v_i.lines->1->>'title', 'Shuttle from Bergville', 'in the order staff gave them');
   perform vdtest.eq(v_o.total_value, 2645::numeric, 'order total follows');
