@@ -845,9 +845,9 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
           }
         }
         if (overridden && overridden.refundDue > 0) {
-          toast.success(`Invoice ${res.invoiceNumber} overridden. The customer has paid ${formatMoney(overridden.refundDue)} more than the new total; that is now owed back to them.`, { duration: 10000 })
+          toast.success(`Invoice ${res.invoiceNumber} overridden. The customer has paid ${formatMoney(overridden.refundDue)} more than the new total; that is now owed back to them. Use Email to send them the amended invoice.`, { duration: 10000 })
         } else if (overridden) {
-          toast.success(`Invoice ${res.invoiceNumber} overridden. ${formatMoney(overridden.balance)} left to pay.`)
+          toast.success(`Invoice ${res.invoiceNumber} overridden. ${formatMoney(overridden.balance)} left to pay. Use Email to send the customer the amended invoice.`, { duration: 8000 })
         } else {
           toast.success(`Invoice ${res.invoiceNumber} updated.`)
         }

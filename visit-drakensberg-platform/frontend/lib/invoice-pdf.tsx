@@ -13,6 +13,7 @@ import { docLineGross, invoiceGrossItems, invoiceSavings } from './line-discount
 // client (lib/auth.ts) as a module-level side effect, which has no business
 // running inside a Node serverless function.
 import type { Invoice, InvoiceCustomerOrder, Receipt } from './invoices'
+import { invoiceDocumentTitle, isAmendedInvoice } from './invoice-labels'
 
 type BusinessDetails = typeof BUSINESS_DETAILS_DEFAULTS
 
@@ -151,9 +152,12 @@ function InvoiceDocument({ invoice, order, receipts, business, siteUrl }: Invoic
             {!!website && <Text style={styles.website}>Website: {website}</Text>}
           </View>
           <View>
-            <Text style={styles.invoiceEyebrow}>{invoice.status === 'void' ? 'Void Invoice' : 'Tax Invoice'}</Text>
+            <Text style={styles.invoiceEyebrow}>{invoiceDocumentTitle(invoice)}</Text>
             <Text style={styles.invoiceNumber}>Invoice #{invoice.invoice_number}</Text>
             <Text style={styles.issued}>Issue Date: {fmtDate(invoice.issued_at)}</Text>
+            {isAmendedInvoice(invoice) && (
+              <Text style={styles.issued}>Amended: {fmtDate(invoice.overridden_at)}</Text>
+            )}
             <Text style={[styles.statusPill, { backgroundColor: st.backgroundColor, color: st.color }]}>
               {invoice.status === 'void' ? 'Void' : invoice.status}
             </Text>

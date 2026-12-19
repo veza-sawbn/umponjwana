@@ -8,6 +8,7 @@ import {
   markInvoiceViewed, invoiceShareUrl,
   type Invoice, type InvoiceCustomerOrder, type Receipt,
 } from '@/lib/invoices'
+import { invoiceDocumentTitle, isAmendedInvoice } from '@/lib/invoice-labels'
 import { getOrderById } from '@/lib/orders'
 import { getSiteContent, SITE_CONTENT_DEFAULTS } from '@/lib/site-content'
 import { supabase } from '@/lib/auth'
@@ -442,10 +443,13 @@ function PrintableInvoiceInner() {
             </div>
             <div className="text-left sm:text-right shrink-0 sm:pl-6">
               <p className="font-sans text-[10px] tracking-[0.2em] uppercase text-[#C9A96E] mb-1">
-                {invoice.status === 'void' ? 'Void Invoice' : 'Tax Invoice'}
+                {invoiceDocumentTitle(invoice)}
               </p>
               <h1 className="font-display italic text-3xl text-[#000000]">{invoice.invoice_number}</h1>
               <p className="font-sans text-xs text-gray-400 mt-2">Issued {fmt(invoice.issued_at)}</p>
+              {isAmendedInvoice(invoice) && (
+                <p className="font-sans text-xs text-[#8B6914] mt-0.5">Amended {fmt(invoice.overridden_at)}</p>
+              )}
               <p className={`font-sans text-[10px] tracking-[0.1em] uppercase inline-block px-2.5 py-1 mt-2 ${
                 invoice.status === 'paid' ? 'bg-[#2d6a4f]/10 text-[#2d6a4f]'
                 : invoice.status === 'void' || invoice.status === 'refunded' ? 'bg-red-50 text-red-400'
@@ -454,6 +458,15 @@ function PrintableInvoiceInner() {
               </p>
             </div>
           </div>
+
+          {isAmendedInvoice(invoice) && (
+            <div className="mt-6 border border-[#C9A96E]/50 bg-[#C9A96E]/10 px-4 py-3 print:mt-4">
+              <p className="font-sans text-sm text-gray-800">
+                This invoice was amended on {fmt(invoice.overridden_at)} and replaces the version issued on {fmt(invoice.issued_at)}.
+                {Number(invoice.amount_paid) > 0 && <> Payments already received are credited below.</>}
+              </p>
+            </div>
+          )}
 
           {/* Bill to / trip */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8 py-8 print:py-5 border-b border-gray-200">
