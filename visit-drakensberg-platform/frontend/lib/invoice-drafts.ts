@@ -18,6 +18,11 @@ export type DraftLine = {
   unitLabel: string
   unitPrice: string
   supplierId: string   // '' = platform-owned
+  /**
+   * The order line this row edits, set only while overriding an issued
+   * invoice (vd_override_invoice keeps that line's id). Never set on a draft.
+   */
+  lineId?: string
   /** Optional per-line discount; absent on drafts saved before it existed. */
   discountType?: 'amount' | 'percent'
   discountValue?: string

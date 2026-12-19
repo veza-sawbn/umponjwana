@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import toast from 'react-hot-toast'
-import { Search, RefreshCw, Plus, Printer, Trash2, X, FileText, Send, Pencil, Wallet, Save, Link2, Check, Eye, EyeOff, ShieldOff, RotateCw, KeyRound, Ban, RotateCcw, Building2, Tag } from 'lucide-react'
+import { Search, RefreshCw, Plus, Printer, Trash2, X, FileText, Send, Pencil, Wallet, Save, Link2, Check, Eye, EyeOff, ShieldOff, RotateCw, KeyRound, Ban, RotateCcw, Building2, Tag, History, Lock } from 'lucide-react'
 import {
   getInvoices, getFinanceSettings, sendInvoice, invoiceShareUrl, invoiceViewedLabel,
   revokeInvoiceLink, reissueInvoiceLink, voidInvoice, reissueInvoice, setInvoicePaymentSchedule,
-  type Invoice, type InvoiceWithOrder,
+  overrideInvoice, getInvoiceOverrides,
+  type Invoice, type InvoiceWithOrder, type InvoiceOverride,
 } from '@/lib/invoices'
 import {
   amountDueNow, draftFromSchedule, parseSchedule, scheduleFromDraft, scheduleSummary, validateSchedule,
@@ -41,8 +42,10 @@ import ContactPicker, { ContactAvatar } from '@/components/admin/contacts/Contac
 // payment tracking work exactly like a checkout order.
 //
 // Drafts are held separately in vd_invoice_drafts and touch none of that
-// until issued — see lib/invoice-drafts.ts. Editing an issued invoice runs
-// vd_update_order, which the database refuses once any payment exists.
+// until issued — see lib/invoice-drafts.ts. Editing an unpaid invoice runs
+// vd_update_order. Once a payment exists the same form overrides the invoice
+// instead (vd_override_invoice): lines can still be added and removed, the
+// payments stay, and staff must give a reason, kept in vd_invoice_overrides.
 
 const STATUS_BADGE: Record<string, string> = {
   paid: 'bg-[#2d6a4f]/10 text-[#2d6a4f]',
@@ -379,6 +382,93 @@ function ScheduleNote({ invoice, className = '' }: { invoice: Invoice; className
   )
 }
 
+/** "Overridden 19 Dec" under an invoice's status — the reason is in the override form's history. */
+function OverriddenNote({ invoice, className = '' }: { invoice: Invoice; className?: string }) {
+  if (!invoice.overridden_at) return null
+  return (
+    <p className={`inline-flex items-center gap-1 font-sans text-[11px] text-[#8B6914] whitespace-nowrap ${className}`}
+      title="Lines changed after payment. Open Override to see why.">
+      <History size={11} /> Overridden {fmt(invoice.overridden_at)}
+    </p>
+  )
+}
+
+/**
+ * Top of the form when overriding a part-paid invoice: what has been paid,
+ * where the balance lands, the required reason, and earlier overrides.
+ */
+function OverridePanel({ invoice, paid, total, newBalance, refundOwing, reason, onReason, history, hasSettled, hasTips }: {
+  invoice: Invoice
+  paid: number
+  total: number
+  newBalance: number
+  refundOwing: number
+  reason: string
+  onReason: (v: string) => void
+  history: InvoiceOverride[]
+  hasSettled: boolean
+  hasTips: boolean
+}) {
+  const cur = invoice.currency
+  return (
+    <div className="border border-[#C9A96E]/50 bg-[#C9A96E]/5 p-3 sm:p-4 mb-5">
+      <p className="font-sans text-sm text-gray-800 font-medium">This invoice has taken payment</p>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
+        {([
+          ['Was', formatMoney(Number(invoice.total), cur)],
+          ['Paid so far', formatMoney(paid, cur)],
+          ['New total', formatMoney(total, cur)],
+          refundOwing > 0 ? ['Refund owing', formatMoney(refundOwing, cur)] : ['New balance', formatMoney(newBalance, cur)],
+        ] as const).map(([label, value]) => (
+          <div key={label}>
+            <p className="font-sans text-[10px] tracking-[0.12em] uppercase text-gray-400">{label}</p>
+            <p className={`font-sans text-sm ${label === 'Refund owing' ? 'text-red-500' : 'text-gray-800'}`}>{value}</p>
+          </div>
+        ))}
+      </div>
+      <ul className="font-sans text-xs text-gray-500 mt-3 space-y-0.5 list-disc ml-4">
+        <li>Payments already received stay on the invoice; the balance is worked out from the new total.</li>
+        {refundOwing > 0 && <li className="text-red-500">The new total is below what has been paid, so the difference is recorded as owed back to the customer.</li>}
+        {hasSettled && <li>Lines already allocated to a supplier for payout are locked.</li>}
+        {hasTips && <li>The guest&apos;s gratuity stays on the invoice as it is.</li>}
+      </ul>
+
+      <label className="block font-sans text-[10px] tracking-[0.12em] uppercase text-gray-500 mt-4 mb-1.5">
+        Reason for the override (required, kept on record)
+      </label>
+      <textarea value={reason} onChange={e => onReason(e.target.value)} rows={2} maxLength={1000}
+        placeholder="e.g. Customer added a second night at Didima and dropped the Cathedral Peak hike"
+        className={`w-full border bg-white px-3 py-2 font-sans text-base sm:text-sm resize-none focus:outline-none ${reason.trim() ? 'border-gray-200' : 'border-[#C9A96E]'}`} />
+
+      {history.length > 0 && (
+        <div className="mt-4">
+          <p className="inline-flex items-center gap-1.5 font-sans text-[10px] tracking-[0.12em] uppercase text-gray-400 mb-1.5">
+            <History size={11} /> Earlier overrides
+          </p>
+          <ul className="divide-y divide-gray-100 border border-gray-100 bg-white">
+            {history.map(h => (
+              <li key={h.id} className="px-3 py-2">
+                <p className="font-sans text-xs text-gray-800">{h.reason}</p>
+                <p className="font-sans text-[11px] text-gray-400 mt-0.5">
+                  {new Date(h.created_at).toLocaleString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  {' · '}{formatMoney(Number(h.previous?.total ?? 0), cur)} → {formatMoney(Number(h.next?.total ?? 0), cur)}
+                  {' · '}{[
+                    h.lines_added ? `${h.lines_added} added` : '',
+                    h.lines_removed ? `${h.lines_removed} removed` : '',
+                    h.lines_changed ? `${h.lines_changed} changed` : '',
+                  ].filter(Boolean).join(', ') || 'wording only'}
+                  {Number(h.refund_due) > 0 ? ` · refund owing ${formatMoney(Number(h.refund_due), cur)}` : ''}
+                  {h.schedule_cleared ? ' · payment terms cleared' : ''}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /**
  * An issued invoice opened for editing, with its order so the customer and
  * billing details can be changed too (null if the order could not be read).
@@ -506,8 +596,12 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
   const [travelEnd, setTravelEnd] = useState(draft?.travel_end ?? editing?.order?.travel_end ?? '')
   const [lines, setLines] = useState<DraftLine[]>(() => {
     if (draft?.lines?.length) return draft.lines
-    if (editing?.lines.length) {
-      return editing.lines.map(l => ({
+    // Gratuities are carried over by the database untouched, so they are not
+    // offered for editing.
+    const editable = editing?.lines.filter(l => l.category !== 'tip') ?? []
+    if (editable.length) {
+      return editable.map(l => ({
+        lineId: l.id,
         title: l.title,
         description: l.description ?? '',
         category: l.category,
@@ -540,6 +634,30 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
     () => draftFromSchedule(draft ? draft.payment_schedule : editing?.invoice.payment_schedule))
   const [busy, setBusy] = useState('')
 
+  // An invoice that has taken money is overridden rather than edited: the
+  // payments stay where they are, the lines change, and a reason goes on record.
+  const overriding = !!editing && Number(editing.invoice.amount_paid) > 0
+  const [overrideReason, setOverrideReason] = useState('')
+  const [history, setHistory] = useState<InvoiceOverride[]>([])
+  const editingInvoiceId = editing?.invoice.id
+  useEffect(() => {
+    if (editingInvoiceId) getInvoiceOverrides(editingInvoiceId).then(setHistory)
+  }, [editingInvoiceId])
+  // Lines already allocated or settled to their supplier: the payout is fixed,
+  // so the price, quantity and supplier can't change and the line can't go.
+  const settledLineIds = useMemo(() => new Set(
+    overriding
+      ? (editing?.lines ?? [])
+          .filter(l => l.category !== 'tip' && (l.settlement_id || (l.settlement_status && l.settlement_status !== 'unsettled')))
+          .map(l => l.id)
+      : []), [overriding, editing])
+  const isSettled = (l: DraftLine) => !!l.lineId && settledLineIds.has(l.lineId)
+  // Gratuities stay on the invoice, outside the service fee and VAT.
+  const tips = (editing?.lines ?? [])
+    .filter(l => l.category === 'tip')
+    .reduce((s, l) => s + Number(l.gross_amount) - Number(l.discount_amount), 0)
+  const amountPaid = Number(editing?.invoice.amount_paid ?? 0)
+
   useEffect(() => { getFinanceSettings().then(setRates) }, [])
 
   const itemsGross = lines.reduce((s, l) => s + lineGross(l), 0)
@@ -547,17 +665,22 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
   const subtotal = itemsGross - savings
   const serviceFee = feeOverride !== '' ? (parseFloat(feeOverride) || 0) : Math.round(subtotal * rates.serviceFeeRate)
   const tax = taxOverride !== '' ? (parseFloat(taxOverride) || 0) : Math.round((subtotal + serviceFee) * rates.vatRate)
-  const total = subtotal + serviceFee + tax
+  const total = subtotal + serviceFee + tax + tips
   const schedule = scheduleFromDraft(scheduleDraft, total)
+  const newBalance = Math.max(total - amountPaid, 0)
+  const refundOwing = Math.max(amountPaid - total, 0)
 
   function setLine(i: number, patch: Partial<DraftLine>) {
     setLines(ls => ls.map((l, idx) => idx === i ? { ...l, ...patch } : l))
   }
 
-  const validLines = lines.filter(l => l.title.trim() && parseFloat(l.unitPrice) > 0)
+  // A line already on the invoice is kept even at R0: dropping it here would
+  // remove it from the order.
+  const validLines = lines.filter(l => l.title.trim() && (parseFloat(l.unitPrice) > 0 || !!l.lineId))
 
   function buildLines(): OrderLineInput[] {
     return validLines.map(l => ({
+      ...(overriding && l.lineId ? { lineId: l.lineId } : {}),
       supplierId: l.supplierId || null,
       supplierName: l.supplierId
         ? (suppliers.find(s => s.id === l.supplierId)?.full_name || 'Supplier')
@@ -666,6 +789,9 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
     }
     const scheduleError = validateSchedule(schedule, total)
     if (scheduleError) { toast.error(scheduleError); return }
+    if (overriding && !overrideReason.trim()) {
+      toast.error('Give the reason for overriding this invoice. It is kept on record.'); return
+    }
 
     setBusy('submit')
     try {
@@ -687,18 +813,18 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
       }))
 
       if (editing) {
-        const res = await updateOrder(
-          editing.invoice.order_id,
-          {
-            tripName: tripName.trim() || undefined,
-            travelStart: travelStart || undefined,
-            travelEnd: travelEnd || undefined,
-            serviceFeeOverride: feeOverride,
-            taxOverride: taxOverride,
-          },
-          orderLines,
-          { invoiceLines },
-        )
+        const orderPatch = {
+          tripName: tripName.trim() || undefined,
+          travelStart: travelStart || undefined,
+          travelEnd: travelEnd || undefined,
+          serviceFeeOverride: feeOverride,
+          taxOverride: taxOverride,
+        }
+        // Part-paid: override, keeping the payments. Unpaid: the plain edit.
+        const overridden = overriding
+          ? await overrideInvoice(editing.invoice.id, orderPatch, orderLines, overrideReason.trim())
+          : null
+        const res = overridden ?? await updateOrder(editing.invoice.order_id, orderPatch, orderLines, { invoiceLines })
         // A changed customer goes on the order the invoice reads from — the
         // same validated, audited path as the Orders page, which also keeps
         // the contact book in step.
@@ -718,7 +844,13 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
             onDone(); onClose(); return
           }
         }
-        toast.success(`Invoice ${res.invoiceNumber} updated.`)
+        if (overridden && overridden.refundDue > 0) {
+          toast.success(`Invoice ${res.invoiceNumber} overridden. The customer has paid ${formatMoney(overridden.refundDue)} more than the new total; that is now owed back to them.`, { duration: 10000 })
+        } else if (overridden) {
+          toast.success(`Invoice ${res.invoiceNumber} overridden. ${formatMoney(overridden.balance)} left to pay.`)
+        } else {
+          toast.success(`Invoice ${res.invoiceNumber} updated.`)
+        }
       } else {
         const res = await createOrder(
           {
@@ -771,11 +903,13 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
           <div>
             <p className="font-sans text-[10px] tracking-[0.14em] uppercase text-gray-400">Invoice Module</p>
             <h2 className="font-display italic text-xl sm:text-2xl">
-              {editing ? `Edit ${editing.invoice.invoice_number}` : draft ? 'Edit Draft' : 'New Invoice'}
+              {overriding ? `Override ${editing!.invoice.invoice_number}` : editing ? `Edit ${editing.invoice.invoice_number}` : draft ? 'Edit Draft' : 'New Invoice'}
             </h2>
             <p className="hidden sm:block font-sans text-xs text-gray-400 mt-1">
-              {editing
-                ? 'Re-prices the order, supplier allocations and ledger. Locked once a payment is recorded.'
+              {overriding
+                ? 'Add or remove items on an invoice that has taken payment. Payments received stay on the invoice; the reason is kept on record.'
+                : editing
+                ? 'Re-prices the order, supplier allocations and ledger.'
                 : 'Creates a Master Order with supplier allocations, ledger entries and a single customer invoice.'}
             </p>
           </div>
@@ -783,6 +917,20 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
         </div>
 
         <div className="px-4 sm:px-6 py-4 sm:py-5">
+        {overriding && editing && (
+          <OverridePanel
+            invoice={editing.invoice}
+            paid={amountPaid}
+            total={total}
+            newBalance={newBalance}
+            refundOwing={refundOwing}
+            reason={overrideReason}
+            onReason={setOverrideReason}
+            history={history}
+            hasSettled={settledLineIds.size > 0}
+            hasTips={tips > 0}
+          />
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
           {editing && !editing.order ? (
             <div className="md:col-span-2 bg-[#F7F5F2] border border-gray-200 px-4 py-3">
@@ -885,8 +1033,15 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
 
         <p className="font-sans text-[10px] tracking-[0.12em] uppercase text-gray-400 mb-2">Line Items</p>
         <div className="space-y-3 mb-3">
-          {lines.map((l, i) => (
+          {lines.map((l, i) => {
+            const settled = isSettled(l)
+            return (
             <div key={i} className="border border-gray-100 bg-[#FCFBFA] p-2.5">
+              {settled && (
+                <p className="inline-flex items-center gap-1.5 font-sans text-[11px] text-[#8B6914] mb-2">
+                  <Lock size={11} /> Already allocated to its supplier for payout. The wording can change; the price, quantity and supplier can&apos;t, and it can&apos;t be removed.
+                </p>
+              )}
               {/* Six columns on a phone (title / category+supplier / qty+price+delete),
                   the original twelve-column row from md up. */}
               <div className="grid grid-cols-6 md:grid-cols-12 gap-2 items-center">
@@ -894,13 +1049,13 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
                 <select value={l.category} onChange={e => setLine(i, { category: e.target.value })} className="col-span-3 md:col-span-2 border border-gray-200 bg-white px-2 py-2.5 md:py-2 font-sans text-sm md:text-xs capitalize focus:outline-none">
                   {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
                 </select>
-                <select value={l.supplierId} onChange={e => setLine(i, { supplierId: e.target.value })} className="col-span-3 md:col-span-3 border border-gray-200 bg-white px-2 py-2.5 md:py-2 font-sans text-sm md:text-xs focus:outline-none">
+                <select value={l.supplierId} disabled={settled} onChange={e => setLine(i, { supplierId: e.target.value })} className="col-span-3 md:col-span-3 border border-gray-200 bg-white px-2 py-2.5 md:py-2 font-sans text-sm md:text-xs focus:outline-none disabled:bg-gray-50 disabled:text-gray-400">
                   <option value="">Visit Drakensberg (platform)</option>
                   {suppliers.map(s => <option key={s.id} value={s.id}>{s.full_name || s.email}</option>)}
                 </select>
-                <input value={l.quantity} onChange={e => setLine(i, { quantity: e.target.value })} inputMode="decimal" placeholder="Qty" className="col-span-2 md:col-span-1 border border-gray-200 px-2 py-2.5 md:py-2 font-sans text-base sm:text-sm text-right focus:outline-none" />
-                <input value={l.unitPrice} onChange={e => setLine(i, { unitPrice: e.target.value })} inputMode="decimal" placeholder="Unit R" className="col-span-3 md:col-span-1 border border-gray-200 px-2 py-2.5 md:py-2 font-sans text-base sm:text-sm text-right focus:outline-none" />
-                <button onClick={() => setLines(ls => ls.length > 1 ? ls.filter((_, idx) => idx !== i) : ls)} aria-label="Remove line" className="col-span-1 py-2 text-gray-300 hover:text-red-400 flex justify-center"><Trash2 size={16} /></button>
+                <input value={l.quantity} disabled={settled} onChange={e => setLine(i, { quantity: e.target.value })} inputMode="decimal" placeholder="Qty" className="col-span-2 md:col-span-1 border border-gray-200 px-2 py-2.5 md:py-2 font-sans text-base sm:text-sm text-right focus:outline-none disabled:bg-gray-50 disabled:text-gray-400" />
+                <input value={l.unitPrice} disabled={settled} onChange={e => setLine(i, { unitPrice: e.target.value })} inputMode="decimal" placeholder="Unit R" className="col-span-3 md:col-span-1 border border-gray-200 px-2 py-2.5 md:py-2 font-sans text-base sm:text-sm text-right focus:outline-none disabled:bg-gray-50 disabled:text-gray-400" />
+                <button onClick={() => setLines(ls => ls.length > 1 ? ls.filter((_, idx) => idx !== i) : ls)} disabled={settled} aria-label="Remove line" className="col-span-1 py-2 text-gray-300 hover:text-red-400 disabled:invisible flex justify-center"><Trash2 size={16} /></button>
               </div>
               <textarea
                 value={l.description}
@@ -909,10 +1064,17 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
                 placeholder="Description, appears beneath the title on the customer's invoice (optional)"
                 className="mt-2 w-full border border-gray-200 px-3 py-2 font-sans text-sm md:text-xs resize-none focus:outline-none"
               />
-              <LineDiscountEditor line={l} onChange={patch => setLine(i, patch)}
-                supplierName={l.supplierId ? (suppliers.find(s => s.id === l.supplierId)?.full_name || 'The supplier') : null} />
+              {settled ? (
+                lineDiscount(l) > 0 && (
+                  <p className="mt-2 font-sans text-xs text-gray-500">Discount −{formatMoney(lineDiscount(l))}{l.discountReason ? ` · ${l.discountReason}` : ''}</p>
+                )
+              ) : (
+                <LineDiscountEditor line={l} onChange={patch => setLine(i, patch)}
+                  supplierName={l.supplierId ? (suppliers.find(s => s.id === l.supplierId)?.full_name || 'The supplier') : null} />
+              )}
             </div>
-          ))}
+            )
+          })}
         </div>
         <button onClick={() => setLines(ls => [...ls, emptyLine()])} className="inline-flex items-center gap-1.5 py-2 font-sans text-sm md:text-xs text-[#2d6a4f] hover:underline mb-6">
           <Plus size={14} /> Add line
@@ -949,8 +1111,15 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
                 Items {formatMoney(itemsGross)} · <span className="text-[#2d6a4f]">Package savings −{formatMoney(savings)}</span>
               </p>
             )}
-            <p className="font-sans text-xs text-gray-500">Subtotal {formatMoney(subtotal)} · Fee {formatMoney(serviceFee)} · VAT {formatMoney(tax)}</p>
+            <p className="font-sans text-xs text-gray-500">Subtotal {formatMoney(subtotal)} · Fee {formatMoney(serviceFee)} · VAT {formatMoney(tax)}{tips > 0 && <> · Gratuity {formatMoney(tips)}</>}</p>
             <p className="font-display italic text-xl sm:text-2xl text-[#2d6a4f]">Total {formatMoney(total)}</p>
+            {overriding && (
+              <p className="font-sans text-xs text-gray-500">
+                Paid {formatMoney(amountPaid)} · {refundOwing > 0
+                  ? <span className="text-red-500">Refund owing {formatMoney(refundOwing)}</span>
+                  : <>Balance {formatMoney(newBalance)}</>}
+              </p>
+            )}
             {schedule && !validateSchedule(schedule, total) && (
               <p className="font-sans text-xs text-gray-500">{scheduleSummary(schedule)} · first payment {formatMoney(amountDueNow(schedule, total, 0).amount)}</p>
             )}
@@ -964,7 +1133,7 @@ function InvoiceModal({ contacts, contactsLoading, suppliers, draft, editing, on
             )}
             <button onClick={submit} disabled={!!busy}
               className={`flex-1 sm:flex-none px-6 py-3 font-sans text-sm transition-colors ${busy ? 'bg-gray-100 text-gray-400 cursor-not-allowed' : 'bg-[#2d6a4f] text-white hover:bg-[#245741]'}`}>
-              {busy === 'submit' ? 'Saving…' : editing ? 'Save Changes' : draft ? 'Issue Invoice' : 'Create Invoice'}
+              {busy === 'submit' ? 'Saving…' : overriding ? 'Save Override' : editing ? 'Save Changes' : draft ? 'Issue Invoice' : 'Create Invoice'}
             </button>
           </div>
         </div>
@@ -1483,7 +1652,8 @@ export default function AdminInvoicesPage() {
       {/* Phones: a card per invoice with the same four actions. */}
       <div className="md:hidden bg-white border border-gray-200 divide-y divide-gray-100">
         {filtered.map(i => {
-          const locked = Number(i.amount_paid) !== 0 || i.status === 'void'
+          const locked = i.status === 'void' || i.status === 'refunded'
+          const paidSome = Number(i.amount_paid) !== 0
           const voidable = (i.status === 'paid' || i.status === 'partial')
           return (
             <div key={i.id} className="p-4">
@@ -1497,6 +1667,7 @@ export default function AdminInvoicesPage() {
                 <div className="shrink-0 text-right">
                   <span className={`font-sans text-[10px] tracking-[0.1em] uppercase px-2.5 py-1 ${STATUS_BADGE[i.status] ?? STATUS_BADGE.unpaid}`}>{i.status}</span>
                   <ScheduleNote invoice={i} className="mt-1.5" />
+                  <OverriddenNote invoice={i} className="mt-1" />
                 </div>
               </div>
 
@@ -1535,7 +1706,7 @@ export default function AdminInvoicesPage() {
                 {!locked && (
                   <button onClick={() => handleEdit(i)} disabled={opening === i.id}
                     className={`inline-flex items-center justify-center gap-1.5 border border-gray-200 py-2.5 font-sans text-sm ${opening === i.id ? 'text-gray-300' : 'text-[#2d6a4f]'}`}>
-                    <Pencil size={13} /> {opening === i.id ? 'Opening…' : 'Edit'}
+                    <Pencil size={13} /> {opening === i.id ? 'Opening…' : paidSome ? 'Override' : 'Edit'}
                   </button>
                 )}
                 {voidable && (
@@ -1566,9 +1737,10 @@ export default function AdminInvoicesPage() {
           </tr></thead>
           <tbody className="divide-y divide-gray-100">
             {filtered.map(i => {
-              // vd_update_order refuses an edit once anything has been paid;
-              // hide the action rather than surface a server error.
-              const locked = Number(i.amount_paid) !== 0 || i.status === 'void'
+              // Unpaid invoices are edited; once money is in they are
+              // overridden (reason required). Void and refunded ones are done.
+              const locked = i.status === 'void' || i.status === 'refunded'
+              const paidSome = Number(i.amount_paid) !== 0
               const voidable = (i.status === 'paid' || i.status === 'partial')
               return (
                 <tr key={i.id} className="hover:bg-[#F7F5F2] transition-colors">
@@ -1584,6 +1756,7 @@ export default function AdminInvoicesPage() {
                   <td className="px-5 py-4">
                     <span className={`font-sans text-[10px] tracking-[0.1em] uppercase px-2.5 py-1 ${STATUS_BADGE[i.status] ?? STATUS_BADGE.unpaid}`}>{i.status}</span>
                     <ScheduleNote invoice={i} className="mt-1.5" />
+                    <OverriddenNote invoice={i} className="mt-1" />
                   </td>
                   <td className="px-5 py-4 whitespace-nowrap"><ViewedBadge invoice={i} /></td>
                   <td className="px-5 py-4">
@@ -1611,7 +1784,7 @@ export default function AdminInvoicesPage() {
                       {!locked && (
                         <button onClick={() => handleEdit(i)} disabled={opening === i.id}
                           className={`inline-flex items-center gap-1.5 font-sans text-xs ${opening === i.id ? 'text-gray-300' : 'text-[#2d6a4f] hover:underline'}`}>
-                          <Pencil size={12} /> {opening === i.id ? 'Opening…' : 'Edit'}
+                          <Pencil size={12} /> {opening === i.id ? 'Opening…' : paidSome ? 'Override' : 'Edit'}
                         </button>
                       )}
                       <button onClick={() => handleSend(i.id)} disabled={sending === i.id}
