@@ -1,6 +1,7 @@
 import { supabase } from './auth'
 import { DEFAULT_TIP_PRESETS } from './tips'
 import type { PaymentSchedule } from './payment-schedule'
+import type { OrderLineInput } from './orders'
 
 // Customer invoices & receipts. One invoice per Master Order — the customer
 // never receives multiple invoices because multiple suppliers are involved,
@@ -80,6 +81,12 @@ export type Invoice = {
    * Read it through parseSchedule() from lib/payment-schedule.
    */
   payment_schedule?: PaymentSchedule | null
+  /**
+   * When staff last overrode the invoice after it had taken money
+   * (vd_override_invoice, 20261219_invoice_override.sql). The reason lives in
+   * vd_invoice_overrides, which only staff can read.
+   */
+  overridden_at?: string | null
 }
 
 /** The order header an invoice document prints — no allocation or payout data. */
@@ -427,6 +434,79 @@ export async function setInvoicePaymentSchedule(invoiceId: string, schedule: Pay
     p_schedule: schedule,
   })
   if (error) throw new Error(error.message || 'Could not save the payment schedule')
+}
+
+/** One override of a part-paid invoice, as staff see it in the history. */
+export type InvoiceOverride = {
+  id: string
+  invoice_id: string
+  order_id: string
+  invoice_number: string
+  reason: string
+  actor_id: string | null
+  previous: { total?: number; amountPaid?: number; balance?: number; invoiceLines?: InvoiceLine[] }
+  next: { total?: number; amountPaid?: number; balance?: number; invoiceLines?: InvoiceLine[] }
+  lines_added: number
+  lines_removed: number
+  lines_changed: number
+  refund_due: number
+  schedule_cleared: boolean
+  created_at: string
+}
+
+export type InvoiceOverrideResult = {
+  invoiceId: string
+  invoiceNumber: string
+  orderId: string
+  orderNumber: string
+  previousTotal: number
+  total: number
+  amountPaid: number
+  balance: number
+  /** What the customer has paid beyond the new total, now owed back to them. */
+  refundDue: number
+  /** The payment terms no longer fitted the new total and were removed. */
+  scheduleCleared: boolean
+  overrideId: string
+}
+
+/**
+ * Changes the lines of an invoice that has already taken money — adding,
+ * removing or re-pricing items — while keeping every payment received. Admin
+ * only, and `reason` is required: it is kept, with the invoice before and
+ * after, in vd_invoice_overrides.
+ *
+ * Lines carrying a `lineId` update that order line in place; lines left out
+ * are removed. Lines already settled to their supplier, and guest gratuities,
+ * cannot be removed or re-priced — the database refuses.
+ */
+export async function overrideInvoice(
+  invoiceId: string,
+  order: {
+    tripName?: string; travelStart?: string; travelEnd?: string
+    serviceFeeOverride?: string; taxOverride?: string
+  },
+  lines: OrderLineInput[],
+  reason: string,
+): Promise<InvoiceOverrideResult> {
+  const { data, error } = await supabase.rpc('vd_override_invoice', {
+    p_invoice_id: invoiceId,
+    p_order: order,
+    p_lines: lines,
+    p_reason: reason,
+  })
+  if (error) throw new Error(error.message || 'Could not override this invoice')
+  return data as InvoiceOverrideResult
+}
+
+/** Every override of one invoice, newest first. Staff only (RLS). */
+export async function getInvoiceOverrides(invoiceId: string): Promise<InvoiceOverride[]> {
+  try {
+    const { data } = await supabase
+      .from('vd_invoice_overrides').select('*').eq('invoice_id', invoiceId).order('created_at', { ascending: false })
+    if (Array.isArray(data)) return data as InvoiceOverride[]
+  } catch {}
+  return []
 }
 
 export async function getReceipts(orderId?: string): Promise<Receipt[]> {

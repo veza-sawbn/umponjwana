@@ -20,6 +20,11 @@ export { validateCustomerDetails, type OrderCustomerDetails } from './customer-d
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type OrderLineInput = {
+  /**
+   * The existing vd_order_lines id, when overriding an invoice: that line is
+   * updated in place instead of a new one being added. Ignored elsewhere.
+   */
+  lineId?: string
   supplierId?: string | null
   supplierName?: string
   category: string        // accommodation|activity|tour|hike|event|shuttle|equipment|permit|levy|donation|meal|package|extra
