@@ -77,3 +77,13 @@ export function isSafeRedirectPath(target: unknown): target is string {
 export function safeRedirectPath(target: unknown, fallback: string = DEFAULT_TARGET): string {
   return isSafeRedirectPath(target) ? target : fallback
 }
+
+/**
+ * Where to send someone after the login bounce: the page they asked for, query
+ * string included. An emailed payment link is /checkout/success?id=…, and
+ * without the id it lands on "Booking not found". A query the validator would
+ * reject is dropped, so the visitor still reaches the right page.
+ */
+export function loginReturnPath(pathname: string, search: string): string {
+  return safeRedirectPath(`${pathname}${search}`, pathname)
+}

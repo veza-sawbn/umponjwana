@@ -189,7 +189,9 @@ export async function addBooking(
         `${newBooking.customerName} is asking about ${newBooking.checkIn} → ${newBooking.checkOut} `
         + `(${newBooking.guests} guest${newBooking.guests !== 1 ? 's' : ''}). `
         + 'They cannot pay until you confirm the dates are available.',
-        '/supplier/bookings')
+        '/supplier/bookings',
+        // Managed properties are answered by VD Operations, not the owner.
+        { includeManagers: true })
     ))
     return { booking: newBooking, invoiceId: null }
   }
