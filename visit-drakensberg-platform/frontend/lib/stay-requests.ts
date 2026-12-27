@@ -1,4 +1,3 @@
-import { supabase } from './auth'
 import { getPropertyById, type Property } from './properties'
 import type { SavedBooking } from './bookings'
 
@@ -70,28 +69,32 @@ export function holdHasLapsed(iso: string | undefined): boolean {
   return Number.isFinite(at) && at < Date.now()
 }
 
-export type StayRequestDecision = { status: 'pending' | 'declined'; holdExpiresAt: string | null }
+export type StayRequestDecision = {
+  status: 'pending' | 'declined'
+  holdExpiresAt: string | null
+  /** Whether the guest's email went out. The decision stands either way. */
+  emailed: boolean
+}
 
 /**
- * The operator's answer. Goes through vd_decide_stay_request rather than a
- * direct write: the decision has to touch the parent booking, which suppliers
- * deliberately cannot reach (20260705 revoked their vd_bookings access — they
- * see only their own order slice). The RPC authorises against the stay order
- * they own, re-checks capacity on approval, sets the payment deadline and
- * notifies the guest.
+ * The operator's answer. Goes through /api/stay-requests/decide, which runs
+ * vd_decide_stay_request as this operator and then emails the guest. The RPC
+ * is what authorises it, re-checks capacity on approval and sets the payment
+ * deadline; calling it straight from here would leave the guest unmailed.
  */
 export async function decideStayRequest(
   bookingId: string,
   approve: boolean,
   reason = '',
 ): Promise<StayRequestDecision> {
-  const { data, error } = await supabase.rpc('vd_decide_stay_request', {
-    p_booking_id: bookingId,
-    p_approve: approve,
-    p_reason: reason,
+  const res = await fetch('/api/stay-requests/decide', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId, approve, reason }),
   })
-  if (error) throw new Error(error.message || 'Could not record your decision')
-  return data as StayRequestDecision
+  const json = await res.json().catch(() => null)
+  if (!res.ok || !json) throw new Error(json?.error || 'Could not record your decision')
+  return json as StayRequestDecision
 }
 
 /** Bookings still waiting on this operator, newest first. */

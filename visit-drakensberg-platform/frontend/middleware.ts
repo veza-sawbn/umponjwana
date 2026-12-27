@@ -2,7 +2,7 @@ import { createMiddlewareClient } from '@supabase/auth-helpers-nextjs'
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { isTrustedHost } from '@/lib/origin'
-import { safeRedirectPath } from '@/lib/safe-redirect'
+import { loginReturnPath, safeRedirectPath } from '@/lib/safe-redirect'
 import { alertEvent, EVENTS } from '@/lib/observability'
 
 const PROTECTED_ROUTES = ['/dashboard', '/checkout', '/supplier', '/admin', '/account', '/operations']
@@ -171,7 +171,7 @@ export async function middleware(req: NextRequest) {
 
   if (isProtected && !session) {
     const loginUrl = new URL('/auth/login', req.url)
-    loginUrl.searchParams.set('redirect', pathname)
+    loginUrl.searchParams.set('redirect', loginReturnPath(pathname, req.nextUrl.search))
     const redirect = NextResponse.redirect(loginUrl)
     // Forward any Set-Cookie headers so the refresh token isn't lost.
     res.headers.getSetCookie().forEach(cookie => {

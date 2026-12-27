@@ -118,6 +118,9 @@ export default function BookingsPage() {
       toast.success(approve
         ? `Dates confirmed. ${o.customerName} has until ${holdDeadlineLabel(result.holdExpiresAt ?? undefined)} to pay.`
         : 'Request declined and the guest told. They were never charged.')
+      if (!result.emailed) {
+        toast.error(`We could not email ${o.customerName} just now. Please contact them directly.`, { duration: 10000 })
+      }
     } catch (e) {
       const message = e instanceof Error ? e.message : ''
       toast.error(/sold out/i.test(message)
